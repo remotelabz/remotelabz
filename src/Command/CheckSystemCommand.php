@@ -4,6 +4,8 @@ namespace App\Command;
 
 use App\Service\Monitor\SshConnectionMonitor;
 use App\Service\Monitor\CertificateMonitor;
+use App\Service\Monitor\UploadConfigMonitor;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -20,14 +22,20 @@ class CheckSystemCommand extends Command
 
     private $sshMonitor;
     private $certMonitor;
+    private UploadConfigMonitor $uploadConfigMonitor;
+    private LoggerInterface $logger;
 
     public function __construct(
         SshConnectionMonitor $sshMonitor,
-        CertificateMonitor $certMonitor
+        CertificateMonitor $certMonitor,
+        UploadConfigMonitor $uploadConfigMonitor,
+        LoggerInterface $logger
     ) {
         parent::__construct();
         $this->sshMonitor = $sshMonitor;
         $this->certMonitor = $certMonitor;
+        $this->uploadConfigMonitor = $uploadConfigMonitor;
+        $this->logger = $logger;
     }
 
     protected function configure(): void
@@ -35,6 +43,7 @@ class CheckSystemCommand extends Command
         $this
             ->addOption('ssh', null, InputOption::VALUE_NONE, 'Check SSH connections only')
             ->addOption('cert', null, InputOption::VALUE_NONE, 'Check certificates only')
+            ->addOption('uploads', null, InputOption::VALUE_NONE, 'Check the upload configuration (PHP limits, temp dir, disk) only')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Output as JSON')
             ->setHelp(<<<'HELP'
 The <info>%command.name%</info> command checks system health:
@@ -59,20 +68,46 @@ HELP
         
         $checkSsh = $input->getOption('ssh');
         $checkCert = $input->getOption('cert');
+        $checkUploads = $input->getOption('uploads');
         $jsonOutput = $input->getOption('json');
-        
-        // If no specific check is requested, check both
-        if (!$checkSsh && !$checkCert) {
+
+        // If no specific check is requested, check all
+        if (!$checkSsh && !$checkCert && !$checkUploads) {
             $checkSsh = true;
             $checkCert = true;
+            $checkUploads = true;
         }
 
         $results = [
             'timestamp' => date('Y-m-d H:i:s'),
             'ssh' => null,
             'certificates' => null,
+            'uploads' => null,
             'overall_status' => 'OK'
         ];
+
+        // Check upload configuration (PHP limits, temp dir, disk space)
+        if ($checkUploads) {
+            try {
+                $report = $this->uploadConfigMonitor->run();
+                $results['uploads'] = [
+                    'status' => $report['status'],
+                    'source' => $report['source'] ?? 'unknown',
+                    'effective_max' => $report['limits']['effective_max'] ?? null,
+                    'issues' => array_map(fn ($i) => $i['code'], $report['issues']),
+                ];
+                if (!in_array($report['status'], ['ok'], true)) {
+                    $results['overall_status'] = 'ERROR';
+                    if (!$jsonOutput) {
+                        $io->warning('Upload configuration is '.$report['status'].': '.implode(', ', array_map(fn ($i) => $i['code'], $report['issues'])));
+                    }
+                }
+            } catch (\Throwable $e) {
+                $this->logger->error('[CheckSystemCommand:execute]::Upload check failed: '.$e->getMessage());
+                $results['uploads'] = ['status' => 'error', 'issues' => ['check_failed']];
+                $results['overall_status'] = 'ERROR';
+            }
+        }
 
         // Check SSH connections
         if ($checkSsh) {

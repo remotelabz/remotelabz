@@ -142,7 +142,7 @@
                                     <i class="fa fa-cloud-upload-alt fa-3x text-muted mb-3"></i>
                                     <h5 class="mb-2">{{ 'Upload ISO File'|trans }}</h5>
                                     <p class="text-muted mb-3">{{ 'Drag and drop your ISO file here or click to browse'|trans }}</p>
-                                    <input type="file" id="file-input" class="form-control file-input position-absolute w-100 h-100 opacity-0" style="top: 0; left: 0; cursor: pointer;" accept=".iso">
+                                    <input type="file" id="file-input" class="form-control file-input position-absolute w-100 h-100 opacity-0" style="top: 0; left: 0; cursor: pointer;" accept=".iso" data-max-bytes="{{ maxUploadBytes|default(0) }}">
                                     <button type="button" class="btn btn-outline-primary" id="browse-button">
                                         <i class="fa fa-folder-open me-1"></i>{{ 'Browse Files'|trans }}
                                     </button>

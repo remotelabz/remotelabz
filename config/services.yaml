@@ -372,6 +372,22 @@ services:
         tags:
             - { name: 'console.command' }
 
+    # Fiabilité des uploads de gros fichiers : vérifie la configuration du
+    # SAPI web via /api/uploads/check (lance par le route-monitor toutes les
+    # 5 minutes et à la main via app:uploads:check) et alerte les admins.
+    App\Service\UploadConfigChecker:
+        arguments:
+            $imageDirectory: '%image_directory%'
+            $isoDirectory: '%iso_directory%'
+
+    App\Service\Monitor\UploadConfigMonitor:
+        arguments:
+            $stateDirectory: '%kernel.project_dir%/var/upload-check'
+
+    App\Command\UploadsCheckCommand:
+        tags:
+            - { name: 'console.command' }
+
     App\Service\Files2WorkerManager:
         arguments:
             $sshUser: '%app.ssh.worker.user%'

@@ -12,6 +12,13 @@ namespace App\Service;
 class UploadLimit
 {
     /**
+     * Codes d'erreur d'upload PHP sans constante nommée dans le langage
+     * (valeurs documentées, renvoyées par UploadedFile::getError()).
+     */
+    public const UPLOAD_ERR_NO_TMP = 6;
+    public const UPLOAD_ERR_DISK_FULL = 7;
+
+    /**
      * The smallest of `upload_max_filesize` and `post_max_size`, in bytes.
      * A value of 0 means "no limit configured" (PHP semantics); in that case
      * only the non-zero limit, if any, is considered.
@@ -55,6 +62,27 @@ class UploadLimit
         }
 
         return $formatted . ' ' . $units[$unit];
+    }
+
+    /**
+     * Human readable, actionable message for a PHP upload error code
+     * (UploadedFile::getError()). Returns null for UPLOAD_ERR_OK.
+     */
+    public static function describeUploadError(int $errorCode, int $maxBytes = 0): ?string
+    {
+        $limit = $maxBytes > 0 ? ' (server limit: '.self::format($maxBytes).')' : '';
+
+        return match ($errorCode) {
+            \UPLOAD_ERR_OK => null,
+            \UPLOAD_ERR_INI_SIZE => 'File is larger than the server allows'.$limit.' — ask an administrator to raise upload_max_filesize',
+            \UPLOAD_ERR_FORM_SIZE => 'File is larger than the form limit'.$limit.' — ask an administrator to raise post_max_size',
+            \UPLOAD_ERR_PARTIAL => 'Upload was interrupted before completion (network drop or server timeout) — please retry',
+            \UPLOAD_ERR_NO_FILE => 'No file was uploaded',
+            self::UPLOAD_ERR_NO_TMP => 'Server misconfiguration: no temporary directory available for uploads (upload_tmp_dir) — an administrator must fix the PHP configuration',
+            self::UPLOAD_ERR_DISK_FULL => 'Server disk is full: the upload temporary directory ran out of space — an administrator must free disk space',
+            \UPLOAD_ERR_EXTENSION => 'Upload was blocked by a PHP extension — an administrator must check the PHP configuration',
+            default => 'Upload failed (PHP error code '.$errorCode.')',
+        };
     }
 
     /** Convert a PHP ini size shorthand ("2M", "512K", "1G", "1024") to bytes. */

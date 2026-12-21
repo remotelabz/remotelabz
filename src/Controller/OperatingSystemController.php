@@ -321,7 +321,8 @@ class OperatingSystemController extends Controller
             
                 return $this->render('operating_system/new.html.twig', [
                     'operatingSystemForm' => $operatingSystemForm->createView(),
-                    'sizeLimit' => UploadLimit::format($maxUploadSize)
+                    'sizeLimit' => UploadLimit::format($maxUploadSize),
+                    'maxUploadBytes' => UploadLimit::maxBytes()
                 ]);
             }
 
@@ -414,7 +415,8 @@ class OperatingSystemController extends Controller
 
         return $this->render('operating_system/new.html.twig', [
             'operatingSystemForm' => $operatingSystemForm->createView(),
-            'sizeLimit' => UploadLimit::format($maxUploadSize)
+            'sizeLimit' => UploadLimit::format($maxUploadSize),
+            'maxUploadBytes' => UploadLimit::maxBytes()
         ]);
     }
 
@@ -541,6 +543,7 @@ class OperatingSystemController extends Controller
                         'operatingSystem' => $operatingSystem,
                         'operatingSystemForm' => $operatingSystemForm->createView(),
                         'sizeLimit' => UploadLimit::format($maxUploadSize),
+                        'maxUploadBytes' => UploadLimit::maxBytes(),
                         'edit' => true
                     ]);
                 }
@@ -659,6 +662,7 @@ class OperatingSystemController extends Controller
             'operatingSystem' => $operatingSystem,
             'operatingSystemForm' => $operatingSystemForm->createView(),
             'sizeLimit' => UploadLimit::format($maxUploadSize),
+            'maxUploadBytes' => UploadLimit::maxBytes(),
             'edit' => true  // Ajouter cette variable pour le template
         ]);
     }
@@ -870,12 +874,19 @@ class OperatingSystemController extends Controller
     }
 
     if (!$file->isValid()) {
-        // `upload_max_filesize` (or another PHP upload error) rejected the file
-        // before it reached us; surface the limit rather than a generic failure.
-        if (\UPLOAD_ERR_INI_SIZE === $file->getError() || \UPLOAD_ERR_FORM_SIZE === $file->getError()) {
-            $this->logger->warning('[OperatingSystemController:upload]::Uploaded file exceeds PHP upload_max_filesize ('.$maxUploadSize.' bytes).');
+        $errorCode = $file->getError();
+        $this->logger->warning('[OperatingSystemController:upload]::PHP upload error, code='.$errorCode.' file='.$file->getClientOriginalName());
 
+        // `upload_max_filesize` / `post_max_size` rejection: surface the limit.
+        if (\UPLOAD_ERR_INI_SIZE === $errorCode || \UPLOAD_ERR_FORM_SIZE === $errorCode) {
             return $this->tooLargeResponse($maxUploadSize, $maxUploadLabel);
+        }
+
+        // Tous les autres codes PHP sont traduits en message actionnable
+        // (dépassement partiel, tmp dir, disque plein, extension bloquante…).
+        $error = UploadLimit::describeUploadError($errorCode, $maxUploadSize);
+        if (null !== $error) {
+            return $this->json(['error' => $error], \UPLOAD_ERR_NO_FILE === $errorCode ? 400 : 500);
         }
 
         return $this->json(['error' => 'No file uploaded'], 400);

@@ -149,6 +149,7 @@ class IsoController extends AbstractController
                     return $this->render('iso/new.html.twig', [
                         'iso' => $iso,
                         'sizeLimit' => UploadLimit::format($maxUploadSize),
+                        'maxUploadBytes' => UploadLimit::maxBytes(),
                         'form' => $form,
                     ]);
                 }
@@ -190,6 +191,7 @@ class IsoController extends AbstractController
         return $this->render('iso/new.html.twig', [
             'iso' => $iso,
             'sizeLimit' => UploadLimit::format($maxUploadSize),
+            'maxUploadBytes' => UploadLimit::maxBytes(),
             'form' => $form,
         ]);
     }
@@ -257,7 +259,8 @@ class IsoController extends AbstractController
                         return $this->render('iso/new.html.twig', [
                             'iso' => $iso,
                             'form' => $form,
-                            'sizeLimit' => UploadLimit::format(UploadLimit::maxBytes())
+                            'sizeLimit' => UploadLimit::format(UploadLimit::maxBytes()),
+                            'maxUploadBytes' => UploadLimit::maxBytes()
                         ]);
                     }
                 }
@@ -334,7 +337,8 @@ class IsoController extends AbstractController
         return $this->render('iso/new.html.twig', [
             'iso' => $iso,
             'form' => $form,
-            'sizeLimit' => UploadLimit::format($maxUploadSize)
+            'sizeLimit' => UploadLimit::format($maxUploadSize),
+            'maxUploadBytes' => UploadLimit::maxBytes()
         ]);
     }
 
@@ -366,46 +370,61 @@ class IsoController extends AbstractController
         $this->logger->info('Uploading ISO file requested by user '.$this->getUser()->getName());
         
         $file = $request->files->get('file');
-        
-        if ($file && $file->isValid()) {
-            $this->logger->debug('[IsoController:upload]::The file to upload will be '.$file.' of size '.$file->getSize());
+        $maxUploadSize = UploadLimit::maxBytes();
 
-            $maxUploadSize = UploadLimit::maxBytes();
-
-            if ($maxUploadSize > 0 && $file->getSize() > $maxUploadSize) {
-                return $this->json(['error' => 'File too large'], 413);
-            }
-
-            $originalFilename = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-            $safeFilename = $slugger->slug($originalFilename);
-            $newFilename = $safeFilename . '-' . uniqid() . '.' . $file->guessExtension();
-
-            try {
-                $uploadDir = $this->getParameter('iso_directory');
-                $this->logger->debug('[IsoController:upload]::Try to move '.$file.' file to '.$newFilename);
-                $file->move($uploadDir, $newFilename);
-        
-                $newFile = $uploadDir . '/' . $newFilename;
-                $fileSize = file_exists($newFile) ? filesize($newFile) : null;
-
-                $this->logger->debug('[IsoController:upload]::Move '.$file.' file to '.$newFile.' done. It\'s size is '.$fileSize);
-
-            } catch (FileException $e) {
-                return $this->json(['error' => 'Upload failed'], 500);
-            } catch (\Exception $e) {
-                $this->logger->error('[IsoController:upload]::Error during file upload: ' . $e->getMessage());
-                return $this->json(['error' => 'Upload failed due to an unexpected error'], 500);
-            }
-
-            return $this->json([
-                'success' => true, 
-                'filename' => $newFilename,
-                'originalName' => $file->getClientOriginalName(),
-                'size' => $fileSize
-            ]);
+        if (null === $file) {
+            return $this->json(['error' => 'No file uploaded'], 400);
         }
-        
-        return $this->json(['error' => 'No file uploaded'], 400);
+
+        if (!$file->isValid()) {
+            $errorCode = $file->getError();
+            $this->logger->warning('[IsoController:upload]::PHP upload error, code='.$errorCode.' file='.$file->getClientOriginalName());
+
+            if (\UPLOAD_ERR_INI_SIZE === $errorCode || \UPLOAD_ERR_FORM_SIZE === $errorCode) {
+                return $this->json(['error' => 'File too large (server limit: '.UploadLimit::format($maxUploadSize).')'], 413);
+            }
+
+            $error = UploadLimit::describeUploadError($errorCode, $maxUploadSize);
+            if (null !== $error) {
+                return $this->json(['error' => $error], \UPLOAD_ERR_NO_FILE === $errorCode ? 400 : 500);
+            }
+
+            return $this->json(['error' => 'No file uploaded'], 400);
+        }
+
+        $this->logger->debug('[IsoController:upload]::The file to upload will be '.$file.' of size '.$file->getSize());
+
+        if ($maxUploadSize > 0 && $file->getSize() > $maxUploadSize) {
+            return $this->json(['error' => 'File too large (server limit: '.UploadLimit::format($maxUploadSize).')'], 413);
+        }
+
+        $originalFilename = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+        $safeFilename = $slugger->slug($originalFilename);
+        $newFilename = $safeFilename . '-' . uniqid() . '.' . $file->guessExtension();
+
+        try {
+            $uploadDir = $this->getParameter('iso_directory');
+            $this->logger->debug('[IsoController:upload]::Try to move '.$file.' file to '.$newFilename);
+            $file->move($uploadDir, $newFilename);
+
+            $newFile = $uploadDir . '/' . $newFilename;
+            $fileSize = file_exists($newFile) ? filesize($newFile) : null;
+
+            $this->logger->debug('[IsoController:upload]::Move '.$file.' file to '.$newFile.' done. It\'s size is '.$fileSize);
+
+        } catch (FileException $e) {
+            return $this->json(['error' => 'Upload failed'], 500);
+        } catch (\Exception $e) {
+            $this->logger->error('[IsoController:upload]::Error during file upload: ' . $e->getMessage());
+            return $this->json(['error' => 'Upload failed due to an unexpected error'], 500);
+        }
+
+        return $this->json([
+            'success' => true,
+            'filename' => $newFilename,
+            'originalName' => $file->getClientOriginalName(),
+            'size' => $fileSize
+        ]);
     }
 
     #[Route('/api/isos/delete-temp-file', name: 'app_iso_delete_temp_file', methods: ['POST','DELETE'])]
