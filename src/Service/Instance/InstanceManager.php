@@ -662,38 +662,21 @@ class InstanceManager
             ]
         );
 
-        $this->logger->info('[InstanceManager:exportDevice]::Starting synchronization of exported device to all workers');
-        $this->Sync2OS($worker, $hypervisor->getName(), $imageName);
-        $this->logger->info('[InstanceManager:exportDevice]::Synchronization completed for image '.$imageName);
-            
+        // Synchronisation worker -> worker : aucune copie immédiate. L'OS
+        // exporté est enregistré dans le catalogue (origin=worker_export) au
+        // STATE_EXPORTED et sera répliqué par le service de synchronisation
+        // nocturne (app:files:sync-service) la nuit suivante.
+        $this->logger->info('[InstanceManager:exportDevice]::Exported OS '.$imageName.' will be replicated by the nightly files sync service');
+
         return $newDevice;
     }
 
-    // Copy OS on all other workers
-    //TODO : change parameters to entities worker and OS, beside string. It's avoid 
-    // to make a query to get worker and OS entities
+    // Historiquement : copie immédiate de l'OS sur les autres workers après un
+    // export. Désormais sans effet : la réplication worker -> worker est
+    // strictement nocturne (service remotelabz-files-sync.service), et
+    // l'enregistrement dans le catalogue se fait au STATE_EXPORTED.
     function Sync2OS(string $workerIP,string $hypervisorName,string $imageName){
-        
-        $workers = $this->configWorkerRepository->findAll();
-
-        foreach ($workers as $otherWorker) {
-            $otherWorkerIP=$otherWorker->getIPv4();
-            if (strcmp($otherWorkerIP,$workerIP) && $otherWorker->getAvailable()) { //strcmp return 0 if equal; avoid to copy itself
-                $tmp=array();
-                $tmp['Worker_Dest_IP'] = $otherWorkerIP;
-                $tmp['hypervisor'] = $hypervisorName;
-                $tmp['os_imagename'] = $imageName;
-                $deviceJsonToCopy = json_encode($tmp, 0, 4096);
-                // the case of qemu image with link.
-                $this->logger->debug("[InstanceManager:Sync2OS]::OS to sync from ".$workerIP." -> ".$tmp['Worker_Dest_IP'],$tmp);
-                $this->logger->info("Send a request to copy ".$tmp['hypervisor']." ".$tmp['os_imagename']." image from ".$workerIP." to ".$tmp['Worker_Dest_IP']);
-                $this->bus->dispatch(
-                    new InstanceActionMessage($deviceJsonToCopy, "", InstanceActionMessage::ACTION_COPY2WORKER_DEV), [
-                        new AmqpStamp($workerIP, AMQP_NOPARAM, [])
-                        ]
-                    );
-            }
-        }
+        $this->logger->info("[InstanceManager:Sync2OS]::Immediate worker to worker copies are disabled; image ".$imageName." will be replicated by the nightly files sync service (source worker ".$workerIP.")");
     }
 
     // Copy device on all other workers

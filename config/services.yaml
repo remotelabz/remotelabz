@@ -346,6 +346,32 @@ services:
             $remotelabzProxyUseHttps: '%app.services.proxy.https%'
             $remotelabzProxyUseWss: '%app.services.proxy.wss%'
 
+    App\Service\ReferenceFileManager:
+        arguments:
+            $imageDirectory: '%image_directory%'
+            $isoDirectory: '%iso_directory%'
+            $workerPort: '%app.worker_port%'
+            $workerHttpTimeout: 10
+
+    # Synchronisation nocturne des fichiers de référence (voir
+    # doc/reference-files-workers-sync.md). Le service permanent
+    # remotelabz-files-sync.service est l'unique planificateur : aucun timer
+    # ni cron.
+    App\Service\ReferenceFileSyncManager:
+        arguments:
+            $workerPort: '%app.worker_port%'
+            $workerHttpTimeout: 10
+            $stateDirectory: '%kernel.project_dir%/var/files-sync'
+            $lockFile: '%kernel.project_dir%/var/lock/reference-files-sync.lock'
+
+    App\Command\SyncReferenceFilesCommand:
+        tags:
+            - { name: 'console.command' }
+
+    App\Command\SyncReferenceFilesServiceCommand:
+        tags:
+            - { name: 'console.command' }
+
     App\Service\Files2WorkerManager:
         arguments:
             $sshUser: '%app.ssh.worker.user%'

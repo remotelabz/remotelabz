@@ -210,6 +210,7 @@ class Installer
             $this->configureInstanceIpsTimerService();
             $this->configureGitVersionService();
             $this->configureGitVersionTimerService();
+            $this->configureFilesSyncService();
             echo "OK ✔️\n";
         } catch (Exception $e) {
             throw new Exception("Error configuring RemoteLabz services: " . $e->getMessage());
@@ -296,7 +297,8 @@ class Installer
             'remotelabz-clean-notification.timer',
             'remotelabz-route-monitor.timer',
             'remotelabz-route-monitor.service',
-            'remotelabz-instance-ips.timer'
+            'remotelabz-instance-ips.timer',
+            'remotelabz-files-sync.service'
         ];
 
         foreach ($services as $service) {
@@ -623,6 +625,22 @@ class Installer
         $returnCode = symlink($this->installPath . '/bin/systemd/remotelabz-clean-notification.timer', '/etc/systemd/system/remotelabz-clean-notification.timer');
         if (!$returnCode) {
             throw new Exception("Could not symlink clean notification timer service.");
+        }
+    }
+
+    /**
+     * Synchronisation nocturne des fichiers de référence (service permanent,
+     * un passage par nuit à 03:00 : aucune timer ni cron).
+     */
+    private function configureFilesSyncService()
+    {
+        chdir($this->installPath);
+        if (file_exists('/etc/systemd/system/remotelabz-files-sync.service')) {
+            unlink('/etc/systemd/system/remotelabz-files-sync.service');
+        }
+        $returnCode = symlink($this->installPath . '/bin/systemd/remotelabz-files-sync.service', '/etc/systemd/system/remotelabz-files-sync.service');
+        if (!$returnCode) {
+            throw new Exception("Could not symlink files sync service.");
         }
     }
 

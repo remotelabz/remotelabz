@@ -16,6 +16,7 @@ use App\Repository\OperatingSystemRepository;
 use App\Service\Instance\InstanceManager;
 use App\Service\Instance\DeviceInfoCache;
 use App\Service\Instance\DeviceErrorMailService;
+use App\Service\ReferenceFileManager;
 use App\Service\SharedLabSecurityManager;
 use App\Service\Worker\LabPlacementCache;
 use App\Controller\OperatingSystemController;
@@ -45,6 +46,7 @@ class InstanceStateMessageHandler
     private SharedLabSecurityManager $securityManager;
     private DeviceInfoCache $deviceInfoCache;
     private DeviceErrorMailService $deviceErrorMailService;
+    private ReferenceFileManager $referenceFileManager;
 
     public function __construct(
         DeviceInstanceRepository $deviceInstanceRepository,
@@ -53,7 +55,7 @@ class InstanceStateMessageHandler
         EntityManagerInterface $entityManager,
         InstanceManager $instanceManager,
         LoggerInterface $logger,
-        DeviceRepository $deviceRepository,    
+        DeviceRepository $deviceRepository,
         string $rootDirectory,
         NotificationService $notificationService,
         ManagerRegistry $managerRegistry,
@@ -61,7 +63,8 @@ class InstanceStateMessageHandler
         LabPlacementCache $placementCache,
         SharedLabSecurityManager $securityManager,
         DeviceInfoCache $deviceInfoCache,
-        DeviceErrorMailService $deviceErrorMailService
+        DeviceErrorMailService $deviceErrorMailService,
+        ReferenceFileManager $referenceFileManager
     ) {
         $this->deviceInstanceRepository = $deviceInstanceRepository;
         $this->labInstanceRepository = $labInstanceRepository;
@@ -78,6 +81,7 @@ class InstanceStateMessageHandler
         $this->securityManager = $securityManager;
         $this->deviceInfoCache = $deviceInfoCache;
         $this->deviceErrorMailService = $deviceErrorMailService;
+        $this->referenceFileManager = $referenceFileManager;
     }
 
     /**
@@ -183,6 +187,7 @@ class InstanceStateMessageHandler
         $lab = null;
         $device = null;
         $instance = null;
+        $userIds = [];
 
         // Ajout pour éviter le message SQLSTATE[HY000]: General error: 2006 MySQL server has gone away
         if (!$this->entityManager->isOpen()) {
@@ -293,16 +298,20 @@ class InstanceStateMessageHandler
 
                 if (!is_null($options) && !empty($options)) {
                     $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Show options of error message received : ', $options);
-                    if ( $options["state"] === InstanceActionMessage::ACTION_RENAMEOS ) {
+                    $actionState = $options['state'] ?? null;
+
+                    if ( $actionState === InstanceActionMessage::ACTION_RENAMEOS ) {
                         $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel renameOS');
                         $this->notificationService->warning(
                             $userIds,
                             'Failed to rename operating system. Changes have been reverted.',
                             $uuid
                         );
-                        $this->cancel_renameos($message->getUuid(),$options["old_name"],$options["new_name"]);
+                        if (!empty($options['old_name']) && !empty($options['new_name'])) {
+                            $this->cancel_renameos($message->getUuid(),$options['old_name'],$options['new_name']);
+                        }
                     }
-                    if ( $options["state"] === InstanceActionMessage::ACTION_EXPORT_DEV ) {
+                    if ( $actionState === InstanceActionMessage::ACTION_EXPORT_DEV ) {
                         $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported');
                          $this->notificationService->error(
                             $userIds,
@@ -310,63 +319,81 @@ class InstanceStateMessageHandler
                             $uuid
                         );
 
-                        $new_device_exported = $this->deviceRepository->findOneBy(['id' => $options["newDevice_id"]]);
-                        try {
-                            $labs = $new_device_exported->getLabs();
-                            if (count($labs) > 0){
-                                $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Device exists in labs '.$new_device_exported->getName());
-                                for ($i = 0; $i < count($labs); $i++) {
-                                    $lab = $labs[$i];
-                                    $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported from lab: '.$lab->getName());
-                                    $devices= $lab->getDevices();
-                                    $this->logger->debug('[InstanceStateMessageHandler:__invoke]::'.count($devices) .' devices found in the lab');
-                                    for ($j = 0; $j < count($devices); $j++) {
-                                        $device = $devices[$j];
-                                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported device in labs; Delete device: '.$device->getName());
-                                        $os=$device->getOperatingSystem();
-                                        $this->entityManager->remove($device);
-                                        if ( $os->getName() != "Natif" && $os->getName() != "Service" ) {
-                                            $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported OS in labs; Delete OS: '.$os->getImageFilename());
-                                            $this->entityManager->remove($os);
+                        $new_device_exported = !empty($options['newDevice_id'])
+                            ? $this->deviceRepository->findOneBy(['id' => $options['newDevice_id']])
+                            : null;
+                        if (!is_null($new_device_exported)) {
+                            try {
+                                $labs = $new_device_exported->getLabs();
+                                if (count($labs) > 0){
+                                    $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Device exists in labs '.$new_device_exported->getName());
+                                    for ($i = 0; $i < count($labs); $i++) {
+                                        $lab = $labs[$i];
+                                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported from lab: '.$lab->getName());
+                                        $devices= $lab->getDevices();
+                                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::'.count($devices) .' devices found in the lab');
+                                        for ($j = 0; $j < count($devices); $j++) {
+                                            $device = $devices[$j];
+                                            $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported device in labs; Delete device: '.$device->getName());
+                                            $os=$device->getOperatingSystem();
+                                            $this->entityManager->remove($device);
+                                            if ($os && $os->getName() != "Natif" && $os->getName() != "Service" ) {
+                                                $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported OS in labs; Delete OS: '.$os->getImageFilename());
+                                                $this->entityManager->remove($os);
+                                            }
                                         }
+                                        $this->entityManager->remove($lab);
                                     }
-                                    $this->entityManager->remove($lab);
                                 }
+                                else {
+                                    $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Device doesn\'t exist in labs');
+                                    $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported device; Delete device: '.$new_device_exported->getName());
+                                    $this->entityManager->remove($new_device_exported);
+                                    $new_os_exported = $new_device_exported->getOperatingSystem();
+                                    if ($new_os_exported && $new_os_exported->getName() != "Natif" && $new_os_exported->getName() != "Service" ) {
+                                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported device; Delete OS: '.$new_os_exported->getImageFilename());
+                                        $this->entityManager->remove($new_os_exported);
+                                    }
+                                }
+                                $this->entityManager->flush();
+                            } catch (\Exception $e) {
+                                $this->logger->error('[InstanceStateMessageHandler:__invoke]::Error while removing devices and OS during export cancel: '.$e->getMessage());
+                                $this->notificationService->error(
+                                    $userIds,
+                                    'Error cleaning up after failed export: ' . $e->getMessage(),
+                                    $uuid
+                                );
                             }
-                            else {
-                                $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Device doesn\'t exist in labs');
-                                $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported device; Delete device: '.$device->getName());
-                                $this->entityManager->remove($new_device_exported);
-                                $this->logger->debug('[InstanceStateMessageHandler:__invoke]::Cancel exported device; Delete OS: '.$os->getImageFilename());
-                                $this->entityManager->remove($new_os_exported);
-                            }
-                            $this->entityManager->flush();
-                        } catch (\Exception $e) {
-                            $this->logger->error('[InstanceStateMessageHandler:__invoke]::Error while removing devices and OS during export cancel: '.$e->getMessage());
-                            $this->notificationService->error(
-                                $userIds,
-                                'Error cleaning up after failed export: ' . $e->getMessage(),
-                                $uuid
-                            );
                         }
                     }
-                    if ( $options["state"] === InstanceActionMessage::ACTION_COPY2WORKER_DEV ) {
-                        $errorMessage='Error when try to copy '.$message->getUuid().' image to worker '.$options["worker_dest_ip"];    
-                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::'.$errorMessage);
-                        $this->notificationService->error(
-                            $userIds,
-                            $errorMessage,
-                            $uuid
+                    if ( $actionState === InstanceActionMessage::ACTION_COPY2WORKER_DEV ) {
+                        // Échec d'une copie worker -> worker (synchro nocturne).
+                        $this->referenceFileManager->markError(
+                            isset($options['reference_id']) ? (int) $options['reference_id'] : null,
+                            $options['revision'] ?? null,
+                            $options['file_type'] ?? null,
+                            $options['filename'] ?? $message->getUuid(),
+                            $options['worker_dest_ip'] ?? null,
+                            $options['error'] ?? $options['error_message'] ?? null
                         );
+                        $errorMessage='Error when try to copy '.$message->getUuid().' image to worker '.($options['worker_dest_ip'] ?? 'unknown');
+                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::'.$errorMessage);
+                        $this->notifyFileCopyError($userIds, $errorMessage, $uuid, $options);
                     }
-                    if ( $options["state"] === InstanceActionMessage::ACTION_COPYFROMFRONT ) {
-                        $errorMessage='Error when worker '.$options["worker_ip"].' try to copy '.$message->getUuid();
-                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::'.$errorMessage);
-                        $this->notificationService->error(
-                            $userIds,
-                            $errorMessage,
-                            $uuid
+                    if ( $actionState === InstanceActionMessage::ACTION_COPYFROMFRONT ) {
+                        // Échec d'une copie front -> worker.
+                        $this->referenceFileManager->markError(
+                            isset($options['reference_id']) ? (int) $options['reference_id'] : null,
+                            $options['revision'] ?? null,
+                            $options['file_type'] ?? null,
+                            $options['filename'] ?? $message->getUuid(),
+                            $options['worker_ip'] ?? null,
+                            $options['error'] ?? $options['error_message'] ?? null,
+                            'front'
                         );
+                        $errorMessage='Error when worker '.($options['worker_ip'] ?? 'unknown').' try to copy '.$message->getUuid();
+                        $this->logger->debug('[InstanceStateMessageHandler:__invoke]::'.$errorMessage);
+                        $this->notifyFileCopyError($userIds, $errorMessage, $uuid, $options);
                     }
                 }
                 if (!is_null($instance)) {
@@ -461,23 +488,53 @@ class InstanceStateMessageHandler
                         $this->instanceManager->delete($instance->getLabInstance());
                         $options_exported=$message->getOptions();
 
-                        $this->instanceManager->Sync2OS($options_exported['workerIP'],$options_exported['hypervisor'],$options_exported['new_os_imagename']);
+                        // Plus de copie worker -> worker immédiate : l'OS exporté
+                        // est enregistré dans le catalogue (origin=worker_export,
+                        // source_worker_ip) et sera répliqué par le service de
+                        // synchronisation nocturne.
+                        $exportedHypervisor = strtolower($options_exported['hypervisor'] ?? '');
+                        $exportedFilename = $options_exported['new_os_imagename'] ?? null;
+                        if ($exportedFilename) {
+                            $exportedType = (strpos($exportedHypervisor, 'lxc') !== false)
+                                ? \App\Entity\ReferenceFile::TYPE_LXC
+                                : \App\Entity\ReferenceFile::TYPE_IMAGE;
+                            $this->referenceFileManager->registerWorkerExport(
+                                $exportedType,
+                                $exportedFilename,
+                                $options_exported['workerIP'] ?? null
+                            );
+                        }
 
                     break;
 
                     case InstanceStateMessage::STATE_OS_DELETED:
                         $options_exported=$message->getOptions();
-                        $this->logger->info($options_exported["hypervisor"]." image ".$options_exported["os_imagename"]." is deleted from worker ".$options_exported["workerIP"]);
+                        $this->logger->info(($options_exported['hypervisor'] ?? 'unknown')." image ".($options_exported['os_imagename'] ?? $uuid)." is deleted from worker ".($options_exported['workerIP'] ?? 'unknown'));
+                        $this->referenceFileManager->markDeleted(
+                            isset($options_exported['reference_id']) ? (int) $options_exported['reference_id'] : null,
+                            $options_exported['revision'] ?? null,
+                            $options_exported['file_type'] ?? \App\Entity\ReferenceFile::TYPE_IMAGE,
+                            $options_exported['os_imagename'] ?? $uuid,
+                            $options_exported['workerIP'] ?? null
+                        );
                         $this->notificationService->success($userIds, 'OS image deleted from worker.', $uuid);
                     break;
-                    
+
                     case InstanceStateMessage::STATE_ISO_DELETED:
                         $options_exported=$message->getOptions();
-                        $this->logger->info("ISO image ".$options_exported["iso_filename"]." is deleted from worker ".$options_exported["workerIP"]);
+                        $this->logger->info("ISO image ".($options_exported['iso_filename'] ?? $uuid)." is deleted from worker ".($options_exported['workerIP'] ?? 'unknown'));
+                        $this->referenceFileManager->markDeleted(
+                            isset($options_exported['reference_id']) ? (int) $options_exported['reference_id'] : null,
+                            $options_exported['revision'] ?? null,
+                            $options_exported['file_type'] ?? \App\Entity\ReferenceFile::TYPE_ISO,
+                            $options_exported['iso_filename'] ?? $uuid,
+                            $options_exported['workerIP'] ?? null
+                        );
                         $this->notificationService->success($userIds, 'Old ISO image deleted from worker.', $uuid);
                     break;
 
                     case InstanceStateMessage::STATE_FILE_COPIED:
+                        // Acquittement d'une copie front -> worker.
                         $options = $message->getOptions();
                         $this->logger->info(
                             "File copied from front to worker",
@@ -487,7 +544,48 @@ class InstanceStateMessageHandler
                                 'user_id' => $options['user_id'] ?? 'unknown',
                             ]
                         );
-                        $this->notificationService->success($userIds, 'File copied successfully.', $uuid);
+                        $this->referenceFileManager->markCopied(
+                            isset($options['reference_id']) ? (int) $options['reference_id'] : null,
+                            $options['revision'] ?? null,
+                            $options['file_type'] ?? null,
+                            $options['filename'] ?? $uuid,
+                            $options['worker_ip'] ?? null,
+                            isset($options['size']) ? (int) $options['size'] : null,
+                            $options['sha256'] ?? null,
+                            'front'
+                        );
+                        // Notification utilisateur uniquement si la copie a été
+                        // initiée par un utilisateur (user_id non nul).
+                        if ($options['user_id'] ?? null) {
+                            $this->notificationService->success($userIds, 'File copied successfully.', $uuid);
+                        }
+                    break;
+
+                    case InstanceStateMessage::STATE_OS_COPIED:
+                    case InstanceStateMessage::STATE_ISO_COPIED:
+                        // Acquittement d'une copie worker -> worker (synchro
+                        // nocturne) : mise à jour du catalogue uniquement, pas de
+                        // notification utilisateur.
+                        $options = $message->getOptions();
+                        $this->logger->info(
+                            $message->getState() === InstanceStateMessage::STATE_ISO_COPIED
+                                ? 'ISO copied worker to worker'
+                                : 'OS image copied worker to worker',
+                            [
+                                'worker_dest_ip' => $options['worker_dest_ip'] ?? 'unknown',
+                                'filename' => $options['filename'] ?? $uuid,
+                                'file_type' => $options['file_type'] ?? 'unknown',
+                            ]
+                        );
+                        $this->referenceFileManager->markCopied(
+                            isset($options['reference_id']) ? (int) $options['reference_id'] : null,
+                            $options['revision'] ?? null,
+                            $options['file_type'] ?? null,
+                            $options['filename'] ?? $options['os_imagename'] ?? $uuid,
+                            $options['worker_dest_ip'] ?? null,
+                            isset($options['size']) ? (int) $options['size'] : null,
+                            $options['sha256'] ?? null
+                        );
                     break;
 
                     case InstanceStateMessage::STATE_DELETED:                
@@ -570,6 +668,38 @@ class InstanceStateMessageHandler
                 $this->logger->error("[InstanceStateMessageHandler:__invoke]::Lab name:" . $lab->getName()." uuid:".$lab->getUuid());
             if (!is_null($device))
                 $this->logger->error("[InstanceStateMessageHandler:__invoke]::Device name:" . $device->getName()." uuid:".$device->getUuid());
+        }
+    }
+
+    /**
+     * Notifie un échec de copie de fichier de référence.
+     *
+     * Si la copie a été initiée par un utilisateur (options.user_id non nul),
+     * seul cet utilisateur est notifié. Pour une copie automatique (synchro
+     * nocturne, rattrapage), pas de notification utilisateur : journalisation
+     * + notification des administrateurs.
+     */
+    private function notifyFileCopyError(array $userIds, string $errorMessage, ?string $uuid, array $options): void
+    {
+        $notifiedUsers = array_filter($userIds, fn ($id) => null !== $id && '' !== $id);
+        if ($notifiedUsers) {
+            $this->notificationService->error($notifiedUsers, $errorMessage, $uuid);
+
+            return;
+        }
+
+        $this->logger->warning('[InstanceStateMessageHandler:notifyFileCopyError]::Automatic file copy failed', [
+            'error' => $errorMessage,
+            'worker_ip' => $options['worker_ip'] ?? $options['worker_dest_ip'] ?? null,
+            'filename' => $options['filename'] ?? $uuid,
+        ]);
+
+        $adminIds = [];
+        foreach ($this->userRepository->findByRole('%ROLE_SUPER_ADMINISTRATOR%') as $admin) {
+            $adminIds[] = $admin->getId();
+        }
+        if ($adminIds) {
+            $this->notificationService->error($adminIds, $errorMessage, $uuid);
         }
     }
 

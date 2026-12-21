@@ -23,6 +23,7 @@ et timers de RemoteLabz.
 | **Service** | `remotelabz-scheduled-actions.service` | Exécute `app:scheduled-actions:run` | Déclenché par le timer |
 | **Daemon** | `remotelabz.service` | Consommateur de messages (messenger) | En continu (démarrage) |
 | **Daemon** | `remotelabz-proxy.service` | Proxy de redirection | En continu (démarrage) |
+| **Daemon** | `remotelabz-files-sync.service` | Synchronisation nocturne des fichiers de référence (service permanent, 1 passage par nuit à 03:00, rattrapage jusqu'à 07:00) | En continu (démarrage), planification interne — **aucun timer ni cron** |
 
 > **Important** : toutes les unités qui lancent `bin/console` s'exécutent
 > sous l'utilisateur `www-data` (celui de l'application web). C'est
@@ -53,6 +54,7 @@ sudo cp remotelabz-scheduled-actions.service /etc/systemd/system/
 sudo cp remotelabz-scheduled-actions.timer /etc/systemd/system/
 sudo cp remotelabz.service /etc/systemd/system/
 sudo cp remotelabz-proxy.service /etc/systemd/system/
+sudo cp remotelabz-files-sync.service /etc/systemd/system/
 ```
 
 ### 2. Recharger la configuration systemd
@@ -68,6 +70,7 @@ sudo systemctl daemon-reload
 ```bash
 sudo systemctl enable --now remotelabz.service
 sudo systemctl enable --now remotelabz-proxy.service
+sudo systemctl enable --now remotelabz-files-sync.service
 ```
 
 #### Timers de maintenance
@@ -104,6 +107,7 @@ sudo systemctl list-timers --all | grep remotelabz
 # Service en continu
 sudo systemctl status remotelabz.service
 sudo systemctl status remotelabz-proxy.service
+sudo systemctl status remotelabz-files-sync.service
 
 # Service de monitoring
 sudo systemctl status remotelabz-route-monitor.service
@@ -125,6 +129,9 @@ sudo journalctl -u remotelabz.service -f
 
 # Logs du proxy
 sudo systemctl status remotelabz-proxy.service
+
+# Logs de la synchronisation nocturne des fichiers de référence
+sudo journalctl -u remotelabz-files-sync.service --since yesterday
 
 # Logs du monitoring des routes
 sudo journalctl -u remotelabz-route-monitor.service -f
@@ -365,6 +372,42 @@ L'IP n'est jamais persistée en base.
   instance
 - Nécessite que le worker réponde au `DeviceInfoRequestMessage` (voir
   `doc/instance-ip-collection.md`)
+
+### 11. remotelabz-files-sync.service — Synchronisation nocturne des fichiers de référence
+
+```ini
+Type=simple
+Restart=always
+RestartSec=10
+ExecStart=/usr/bin/php /opt/remotelabz/bin/console app:files:sync-service --no-interaction
+```
+
+Service **permanent** qui assure la synchronisation worker → worker des
+fichiers de référence (images QEMU, ISO, templates LXC), **une fois par nuit**.
+- Exécute la commande longue durée `php bin/console app:files:sync-service`
+- Le processus ne s'arrête jamais : il planifie lui-même son passage
+  nocturne à **03:00** (fuseau du serveur/PHP), avec rattrapage jusqu'à
+  **07:00** s'il démarre en retard ; sinon il attend le lendemain
+- La date du dernier run est persistée dans
+  `/opt/remotelabz/var/files-sync/last-run` : un redémarrage le même jour ne
+  relance pas un second run (garantie « une fois par jour »)
+- Gère proprement `SIGTERM`/`SIGINT` (fin des copies en vol, libération du
+  verrou)
+- **Aucun timer systemd, aucun cron, aucune intégration dans
+  `CronNightlyCommand`** : ce service est l'unique planificateur des copies
+  worker → worker (voir `doc/reference-files-workers-sync.md` § 8.1)
+- `After=... remotelabz.service` : le consumer doit tourner pour traiter les
+  acquittements pendant le run
+- `PrivateTmp=yes` est sans effet ici (le service n'utilise pas le
+  répertoire d'upload Apache)
+- Un run manuel simultané (`app:files:sync`) est bloqué par le verrou
+  `var/lock/reference-files-sync.lock`
+
+```bash
+# Exécution ponctuelle / diagnostic (bloquée si le service est en run)
+php bin/console app:files:sync --dry-run
+php bin/console app:files:sync --worker=10.0.0.5 --type=iso
+```
 
 ---
 

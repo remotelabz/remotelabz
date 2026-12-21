@@ -14,6 +14,7 @@ use App\Repository\HypervisorRepository;
 use App\Repository\OperatingSystemRepository;
 use App\Service\DirectoryService;
 use App\Service\Files2WorkerManager;
+use App\Service\ReferenceFileManager;
 use App\Service\UploadLimit;
 use App\Service\ImageFileUploader;
 use App\Service\OvaManager;
@@ -72,6 +73,7 @@ class OperatingSystemController extends Controller
     private $paginator;
     private Files2WorkerManager $Files2WorkerManager;
     private OvaManager $ovaManager;
+    private ReferenceFileManager $referenceFileManager;
     private $archRepository;
     private $httpClient;
 
@@ -86,7 +88,8 @@ class OperatingSystemController extends Controller
         Files2WorkerManager $Files2WorkerManager,
         HypervisorRepository $hypervisorRepository,
         OvaManager $ovaManager,
-        ArchRepository $archRepository
+        ArchRepository $archRepository,
+        ReferenceFileManager $referenceFileManager
         )
     {
         $this->logger = $logger;
@@ -103,6 +106,7 @@ class OperatingSystemController extends Controller
         $this->Files2WorkerManager = $Files2WorkerManager;
         $this->hypervisorRepository = $hypervisorRepository;
         $this->ovaManager=$ovaManager;
+        $this->referenceFileManager = $referenceFileManager;
     }
     
 	#[IsGranted("ROLE_TEACHER_EDITOR", message: "Access denied.")]
@@ -338,7 +342,8 @@ class OperatingSystemController extends Controller
 
             // Déterminer le type d'hyperviseur
             $hypervisorType = $hypervisor ? strtolower($hypervisor->getName()) : '';
-            
+            $filenameToDistribute = null;
+
             if (strpos($hypervisorType, 'lxc') !== false) {
                 // Gestion LXC : seulement le nom du template
                 if ($filenameOnly) {
@@ -369,9 +374,9 @@ class OperatingSystemController extends Controller
                     $operatingSystemEdited->setImageUrl(null);
                     $this->logger->info("Edit OS - QEMU no image source specified");
                 }
-             
+
                 if ($uploadedFilename && trim($uploadedFilename) !== '') {
-                    $this->Files2WorkerManager->CopyFileToAllWorkers('image',$uploadedFilename);
+                    $filenameToDistribute = $uploadedFilename;
                 }
             } else {
                 // Hyperviseur non reconnu - nettoyer les champs image
@@ -380,10 +385,24 @@ class OperatingSystemController extends Controller
                 $this->logger->warning("Edit OS - Unknown hypervisor type: " . $hypervisorType);
             }
 
-            // Sauvegarder
+            // Sauvegarder d'abord : l'entité doit exister avant de dispatcher la
+            // distribution (un acquittement peut arriver immédiatement).
             $entityManager = $this->entityManager;
             $entityManager->persist($operatingSystemEdited);
             $entityManager->flush();
+
+            // Enregistrer le template LXC de base dans le catalogue (aucun fichier front).
+            if (strpos($hypervisorType, 'lxc') !== false && $filenameOnly) {
+                $this->referenceFileManager->registerLxcTemplate($filenameOnly);
+            }
+
+            // Enregistrer le fichier uploadé dans le catalogue puis le distribuer
+            // aux workers disponibles. La purge du staging front est centralisée
+            // dans ReferenceFileManager (après confirmation des copies workers).
+            if (null !== $filenameToDistribute) {
+                $reference = $this->referenceFileManager->registerUploadedFile('image', $filenameToDistribute);
+                $this->referenceFileManager->dispatchInitialDistribution($reference);
+            }
 
             $this->addFlash('success', 'Operating system has been created.');
             $this->logger->info("New OS - Operating system " . $operatingSystemEdited->getName() . " has been created");
@@ -537,7 +556,8 @@ class OperatingSystemController extends Controller
 
             // Déterminer le type d'hyperviseur
             $hypervisorType = $hypervisor ? strtolower($hypervisor->getName()) : '';
-            
+            $filenameToDistribute = null;
+
             if (strpos($hypervisorType, 'lxc') !== false) {
                 // Gestion LXC : seulement le nom du template
                 if ($filenameOnly) {
@@ -550,15 +570,17 @@ class OperatingSystemController extends Controller
                 }
             } else if (strpos($hypervisorType, 'qemu') !== false) {
                 // Gestion QEMU : selon le type de source
-                
+
                 // 1. Gestion du fichier uploadé ou sélectionné
                 if ($filenameOnly) {
-                    
+
                     $this->logger->debug('[OperatingSystemController:editAction]::Filename is modified from '.$old_filename.' to '.$filenameOnly);
-                    if (strcmp($old_filename,$filenameOnly)) {
+                    if ($old_filename && strcmp($old_filename,$filenameOnly)) {
+                        // L'ancien fichier est retiré du catalogue et sa suppression
+                        // est propagée à TOUS les workers, même si le fichier front
+                        // a déjà été purgé.
                         $this->logger->debug('[OperatingSystemController:editAction]::Filename is modifed to '.$filenameOnly);
-                        $oldfilenamepath=$this->getParameter('image_directory') . '/' . $operatingSystemEdited->getImageFilename();
-                        $this->Files2WorkerManager->deleteFileFromAllWorkers('image',$old_filename);
+                        $this->referenceFileManager->registerDeletion('image', $old_filename);
                     }
                     $operatingSystemEdited->setImageFilename($filenameOnly);
                     $operatingSystemEdited->setImageUrl(null);
@@ -577,15 +599,8 @@ class OperatingSystemController extends Controller
                 }
 
                 if ($uploadedFilename && trim($uploadedFilename) !== '') {
-                    $localFilePath = $this->getParameter('image_directory') . '/' . $uploadedFilename;
-                    $remoteFilePath = '/images/'.$uploadedFilename;
-                    
-                    $this->Files2WorkerManager->CopyFileToAllWorkers('image',$uploadedFilename);
-                    $old_file_path=$this->getParameter('image_directory') . '/' . $old_filename;
-                    if (is_file($this->getParameter('image_directory') . '/' . $old_filename))
-                        unlink($old_file_path);
+                    $filenameToDistribute = $uploadedFilename;
                     $this->addFlash('success', 'Image created and file copied to all workers successfully.');
-                        
                 }
             } else {
                 // Hyperviseur non reconnu - nettoyer les champs image
@@ -594,9 +609,23 @@ class OperatingSystemController extends Controller
                 $this->logger->warning("Edit OS - Unknown hypervisor type: " . $hypervisorType);
             }
 
-            // Sauvegarder
+            // Sauvegarder d'abord : l'entité doit être à jour avant de dispatcher
+            // la distribution (un acquittement peut arriver immédiatement).
             $this->entityManager->persist($operatingSystemEdited);
             $this->entityManager->flush();
+
+            // Enregistrer le template LXC de base dans le catalogue (aucun fichier front).
+            if (strpos($hypervisorType, 'lxc') !== false && $filenameOnly) {
+                $this->referenceFileManager->registerLxcTemplate($filenameOnly);
+            }
+
+            // Enregistrer le nouveau fichier dans le catalogue puis le distribuer.
+            // Aucune suppression locale ici : la purge du staging front est
+            // centralisée dans ReferenceFileManager.
+            if (null !== $filenameToDistribute) {
+                $reference = $this->referenceFileManager->registerUploadedFile('image', $filenameToDistribute);
+                $this->referenceFileManager->dispatchInitialDistribution($reference);
+            }
 
             $this->addFlash('success', 'Operating system has indeed been edited.');
             $this->logger->info("Edit OS - Successfully edited: " . $operatingSystemEdited->getName());
@@ -607,7 +636,7 @@ class OperatingSystemController extends Controller
         }
         elseif ($operatingSystemForm->isSubmitted()) {
             $this->logger->error('Form submitted but invalid during edit');
-            $this->logger->debug('[OperatingSystemController:editAction]::Form errors: ' . (string) $form->getErrors(true));
+            $this->logger->debug('[OperatingSystemController:editAction]::Form errors: ' . (string) $operatingSystemForm->getErrors(true));
 
             $uploadedFileName = $operatingSystemForm->get('uploaded_filename')->getData();
             if ($uploadedFileName && trim($uploadedFileName) !== '') {
@@ -619,7 +648,7 @@ class OperatingSystemController extends Controller
             }
 
             // Afficher les erreurs pour debug
-            foreach ($form->getErrors(true) as $error) {
+            foreach ($operatingSystemForm->getErrors(true) as $error) {
                 $this->logger->error('Form error: ' . $error->getMessage());
             }
         }
@@ -654,12 +683,13 @@ class OperatingSystemController extends Controller
         $id=$operatingSystem->getId();
         if ($this->isCsrfTokenValid('delete' . $id, $request->request->get('_token'))) {
             $operatingSystem = $this->operatingSystemRepository->find($id);
-            $operatingSystemFilename=$operatingSystem->getImageFilename();
-            $operatingSystemHypervisor=strtolower($operatingSystem->getHypervisor()->getName());
 
             if (null === $operatingSystem) {
                 throw new NotFoundHttpException("Operating system " . $id . " does not exist.");
             }
+            $operatingSystemFilename=$operatingSystem->getImageFilename();
+            $operatingSystemHypervisor=strtolower($operatingSystem->getHypervisor()->getName());
+
             $entityManager = $this->entityManager;
             $device_repository=$entityManager->getRepository(Device::class)->findOneBy(["operatingSystem"=>$id]);
             if ($device_repository) {
@@ -679,23 +709,21 @@ class OperatingSystemController extends Controller
                     $this->addFlash('success', $operatingSystem->getName() . ' has been deleted.');
                     $this->logger->info("Delete OS - Operating system " . $operatingSystem->getName() . " has been deleted by user ".$this->getUser()->getName());
                     $this->logger->debug("[OperatingSystemController:delete]::The filename is ".$operatingSystemFilename);
-                    
-                    if ($operatingSystemHypervisor === "qemu") {
-                        $this->logger->debug("[OperatingSystemController:delete]::Hypervisor of this OS is ".$operatingSystemHypervisor);
-                        if ($operatingSystemFilename !== null) {// Operating System can be an url, so no filename
-                            $file = $this->getParameter('image_directory') . '/' . $operatingSystemFilename;
-                            if (file_exists($file)) {
-                                unlink($file);
-                                $this->Files2WorkerManager->deleteFileFromAllWorkers('image',$operatingSystemFilename,$operatingSystemHypervisor);
-                            }
-                        }
-                    } elseif ($operatingSystemHypervisor === "lxc") {
-                        $this->logger->debug("[OperatingSystemController:delete]::Hypervisor of this OS is ".$operatingSystemHypervisor);
-                        //send message 
-                        $this->Files2WorkerManager->deleteFileFromAllWorkers('image',$operatingSystemFilename,$operatingSystemHypervisor);
 
+                    // La suppression est propagée à tous les workers à partir du
+                    // filename en base, indépendamment de la présence du fichier
+                    // sur le front (il peut avoir déjà été purgé après distribution).
+                    if ($operatingSystemHypervisor === "qemu" || $operatingSystemHypervisor === "lxc") {
+                        if ($operatingSystemFilename !== null) {// Operating System can be an url, so no filename
+                            if ($operatingSystemHypervisor === "qemu") {
+                                $this->logger->debug("[OperatingSystemController:delete]::Hypervisor of this OS is ".$operatingSystemHypervisor);
+                            } else {
+                                $this->logger->debug("[OperatingSystemController:delete]::LXC base template to delete: ".$operatingSystemFilename);
+                            }
+                            $this->referenceFileManager->registerDeletion('image', $operatingSystemFilename, $operatingSystemHypervisor);
+                        }
                     }
-                    
+
                     return $this->redirectToRoute('operating_systems');
                 } catch (ForeignKeyConstraintViolationException $e) {
                     $this->logger->error("ForeignKeyConstraintViolationException".$e->getMessage());

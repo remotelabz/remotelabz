@@ -16,6 +16,7 @@ use App\Repository\DirectoryRepository;
 use App\Repository\IsoRepository;
 use App\Service\DirectoryService;
 use App\Service\Files2WorkerManager;
+use App\Service\ReferenceFileManager;
 use App\Service\SshService;
 use App\Service\UploadLimit;
 use Doctrine\ORM\EntityManagerInterface;
@@ -38,15 +39,17 @@ class IsoController extends AbstractController
  
     private LoggerInterface $logger;
     private Files2WorkerManager $Files2WorkerManager;
-    
+    private ReferenceFileManager $referenceFileManager;
+
 
     use InstanceErrorHandlerTrait;
-    
-    public function __construct(LoggerInterface $logger, Files2WorkerManager $Files2WorkerManager)
+
+    public function __construct(LoggerInterface $logger, Files2WorkerManager $Files2WorkerManager, ReferenceFileManager $referenceFileManager)
     {
         $this->logger = $logger;
         $this->Files2WorkerManager = $Files2WorkerManager;
-    }   
+        $this->referenceFileManager = $referenceFileManager;
+    }
 
     #[Route('/admin/isos', name: 'app_iso_index', methods: ['GET'])]
     public function index(
@@ -129,21 +132,18 @@ class IsoController extends AbstractController
             $this->logger->debug('[IsoController:new]::Request data: ' . json_encode($request->request->all()));
    
             $fileSourceType = $form->get('fileSourceType')->getData();
-            
+            $filenameToDistribute = null;
+
             if ($fileSourceType === 'upload') {
                 $uploadedFilename = $form->get('uploaded_filename')->getData();
-                
+
                 $this->logger->debug('[IsoController:new]::Uploaded filename from form: ' . $uploadedFilename);
-                
+
                 if ($uploadedFilename && trim($uploadedFilename) !== '') {
                     $iso->setFilename($uploadedFilename);
                     $iso->setFilenameUrl(null);
-                    
-                    $localFilePath = $this->getParameter('iso_directory') . '/' . $uploadedFilename;
-                    $this->Files2WorkerManager->CopyFileToAllWorkers("iso",$uploadedFilename);
+                    $filenameToDistribute = $uploadedFilename;
 
-                    $this->addFlash('success', 'ISO created and send order to all workers');
-                    
                 } else {
                     $this->addFlash('danger', 'No file was uploaded. Please upload a file first.');
                     return $this->render('iso/new.html.twig', [
@@ -162,8 +162,18 @@ class IsoController extends AbstractController
                 // Le filename est déjà défini par le formulaire
             }
 
+            // Enregistrer l'entité avant de dispatcher la distribution (un
+            // acquittement peut arriver immédiatement).
             $entityManager->persist($iso);
             $entityManager->flush();
+
+            // Enregistrer l'ISO dans le catalogue puis le distribuer aux workers
+            // disponibles. La purge du staging front est centralisée dans
+            // ReferenceFileManager.
+            if (null !== $filenameToDistribute) {
+                $reference = $this->referenceFileManager->registerUploadedFile('iso', $filenameToDistribute);
+                $this->referenceFileManager->dispatchInitialDistribution($reference);
+            }
 
             $this->addFlashMsgSuccess($request->getSession(), 'ISO created successfully');
 
@@ -214,32 +224,28 @@ class IsoController extends AbstractController
             $this->logger->debug('[IsoController:edit]::New filename from form: ' . $iso->getFilename());
             $this->logger->debug('[IsoController:edit]::New URL from form: ' . $iso->getFilenameUrl());
             */
+            $filenameToDistribute = null;
+
             if ($fileSourceType === 'upload') {
                 $uploadedFileName = $form->get('uploaded_filename')->getData();
                 $this->logger->debug('[IsoController:edit]::Uploaded filename from form: ' . $uploadedFileName);
-                
+
                 if ($uploadedFileName && trim($uploadedFileName) !== '') {
                     // Nouveau fichier uploadé
-                    
-                    // Supprimer l'ancien fichier physique s'il existe et qu'il est différent
+
+                    // Retirer l'ancien fichier du catalogue et propager sa
+                    // suppression à TOUS les workers, même si le fichier front a
+                    // déjà été purgé.
                     if ($oldFilename && $oldFilename !== $uploadedFileName) {
-                        $oldFile = $this->getParameter('iso_directory') . '/' . $oldFilename;
-                        if (is_file($oldFile)) {
-                            $this->logger->debug('[IsoController:edit]::Deleting old file: ' . $oldFile);
-                            unlink($oldFile);
-                            $this->Files2WorkerManager->deleteFileFromAllWorkers('iso',$oldFilename);
-                        }
+                        $this->logger->debug('[IsoController:edit]::Old file to delete on all workers: ' . $oldFilename);
+                        $this->referenceFileManager->registerDeletion('iso', $oldFilename);
                     }
 
-                    // Copier le nouveau fichier vers les workers
-                    $localFilePath = $this->getParameter('iso_directory') . '/' . $uploadedFileName;
-
-                    $this->Files2WorkerManager->CopyFileToAllWorkers('iso', $uploadedFileName);
-                    
                     // Mettre à jour l'entité
                     $iso->setFilename($uploadedFileName);
                     $iso->setFilenameUrl(null);
-                    
+                    $filenameToDistribute = $uploadedFileName;
+
                 } else {
                     // Pas de nouveau fichier uploadé
                     if ($oldFilename) {
@@ -259,48 +265,48 @@ class IsoController extends AbstractController
             } elseif ($fileSourceType === 'url') {
                 // Mode URL
                 $this->logger->debug('[IsoController:edit]::Switching to URL mode');
-                
-                // Supprimer l'ancien fichier physique s'il existe
+
+                // Propager la suppression de l'ancien fichier à TOUS les workers,
+                // même si le fichier front a déjà été purgé.
                 if ($oldFilename) {
-                    $oldFile = $this->getParameter('iso_directory') . '/' . $oldFilename;
-                    if (is_file($oldFile)) {
-                        $this->logger->debug('[IsoController:edit]::Deleting old file when switching to URL: ' . $oldFile);
-                        unlink($oldFile);
-                        $this->Files2WorkerManager->deleteFileFromAllWorkers('iso',$oldFilename);
-                    }
+                    $this->logger->debug('[IsoController:edit]::Deleting old file when switching to URL: ' . $oldFilename);
+                    $this->referenceFileManager->registerDeletion('iso', $oldFilename);
                 }
-                
+
                 // Mettre à jour l'entité
                 $iso->setFilename(null);
                 // L'URL est déjà mise à jour par le formulaire
-                
+
             } elseif ($fileSourceType === 'filename') {
                 // Mode filename only
                 $this->logger->debug('[IsoController:edit]::Switching to filename only mode');
                 $new_filename=$iso->getFilename();
                 $this->logger->debug('[IsoController:edit]::Filename from form: ' . $new_filename);
-                
-                // Si on avait un fichier uploadé avant, le supprimer
-                if ($oldFilename && file_exists($this->getParameter('iso_directory') . '/' . $oldFilename)) {
-                    $oldFileWithPath = $this->getParameter('iso_directory') . '/' . $oldFilename;
-                    $new_fileWithPath = $this->getParameter('iso_directory') . '/' . $new_filename;
-                    $this->logger->debug('[IsoController:edit]::Deleting old uploaded file when switching to filename only: ' . $oldFileWithPath);
-                    rename($oldFileWithPath,$new_fileWithPath);
-                    
-                    $this->Files2WorkerManager->deleteFileFromAllWorkers('iso',$oldFilename);
-                    $this->Files2WorkerManager->CopyFileToAllWorkers('iso', $new_filename);
+
+                // Si le nom du fichier change, mettre à jour le catalogue et
+                // propager le renommage à tous les workers (ACTION_RENAMEISO, ou
+                // suppression + copie si le staging front a encore le fichier).
+                if ($oldFilename && $new_filename && $oldFilename !== $new_filename) {
+                    $this->logger->debug('[IsoController:edit]::Renaming ISO file from ' . $oldFilename . ' to ' . $new_filename);
+                    $this->referenceFileManager->registerRename('iso', $oldFilename, $new_filename);
                 }
-                
+
                 // Nettoyer l'URL
                 $iso->setFilenameUrl(null);
-                
+
                 // Le filename est déjà défini par le formulaire via le mapping
                 $this->logger->debug('[IsoController:edit]::Final filename: ' . $iso->getFilename());
             }
 
             $entityManager->persist($iso);
             $entityManager->flush();
-            
+
+            // Distribuer le nouvel ISO (upload) aux workers disponibles.
+            if (null !== $filenameToDistribute) {
+                $reference = $this->referenceFileManager->registerUploadedFile('iso', $filenameToDistribute);
+                $this->referenceFileManager->dispatchInitialDistribution($reference);
+            }
+
             $this->logger->info('[IsoController:edit]::ISO updated successfully');
 
             $this->addFlashMsgSuccess($request->getSession(), 'ISO modified with success');
@@ -336,15 +342,14 @@ class IsoController extends AbstractController
     public function delete(Request $request, Iso $iso, EntityManagerInterface $entityManager): Response
     {
         if ($this->isCsrfTokenValid('delete'.$iso->getId(), $request->request->get('_token'))) {
+            // La suppression est propagée à tous les workers à partir du
+            // filename en base, même si le fichier front a déjà été purgé
+            // après distribution.
             if ($iso->getFilename()) {
-                $file = $this->getParameter('iso_directory') . '/' . $iso->getFilename();
-                if (is_file($file)) {
-                    unlink($file);
-                    $this->Files2WorkerManager->deleteFileFromAllWorkers("iso",$iso->getFilename());
-                    $this->logger->debug('[IsoController:delete]::Deleted file '.$file.' from all workers');
-                }
+                $this->referenceFileManager->registerDeletion('iso', $iso->getFilename());
+                $this->logger->debug('[IsoController:delete]::Sent delete order for '.$iso->getFilename().' to all workers');
             }
-            
+
             $entityManager->remove($iso);
             $entityManager->flush();
             
