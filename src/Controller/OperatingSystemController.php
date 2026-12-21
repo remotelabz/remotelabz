@@ -893,7 +893,7 @@ class OperatingSystemController extends Controller
     $file_extension = $file->guessExtension();
     $this->logger->debug('[OperatingSystemController:upload]::The '.$file.' is a '.$file_extension.' file');
 
-    if ($file_extension === "tar" || $file_extension === "img" || $file_extension === "qcow2") {
+    if (in_array($file_extension, ['tar', 'img', 'qcow2', 'vmdk'], true)) {
         $filesystem = new Filesystem();
         $temp_path = sys_get_temp_dir()."/Remotelabz-image-convert-".uniqid();
         $filesystem->mkdir($temp_path);
@@ -931,7 +931,7 @@ class OperatingSystemController extends Controller
                 }
                 
             } else {
-                // Pour IMG et QCOW2, déplacement direct
+                // Pour IMG, QCOW2 et VMDK, déplacement direct
                 $this->logger->debug('[OperatingSystemController:upload]::Try to move file to '.$uploadDir);
                 $file->move($uploadDir, $newFilename);
                 $destinationFile = $uploadDir . "/" . $newFilename;
@@ -973,7 +973,7 @@ class OperatingSystemController extends Controller
         }
     } else {
         $this->logger->debug('[OperatingSystemController:upload]::The upload file is not supported: '.$file_extension);
-        return $this->json(['error' => 'Only TAR (OVA), IMG or QCOW2 files are supported for upload.'], 400);
+        return $this->json(['error' => 'Only TAR (OVA), IMG, QCOW2 or VMDK files are supported for upload.'], 400);
     }
 }
 
