@@ -162,6 +162,19 @@ HELP
             }
 
             if (is_array($status)) {
+                if (!empty($status['disabled'])) {
+                    if (!$jsonOutput) {
+                        $rows[] = [$ip, 'Disabled', '-', '-'];
+                    }
+                    $details[$ip] = [
+                        'status' => null,
+                        'disabled' => true,
+                        'method' => null,
+                        'error' => null
+                    ];
+                    continue;
+                }
+
                 if ($status['status']) {
                     $statusText = '✓ Connected';
                     $method = $status['method'];

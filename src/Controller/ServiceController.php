@@ -211,20 +211,16 @@ class ServiceController extends Controller
                         $this->sshUser,
                         $this->sshPasswd,
                         $this->LabInstanceRepository,
-                        $this->logger);
+                        $this->logger,
+                        $this->sshPort);
                     $service_result=$service->isStarted();
                     $this->logger->info("Health of worker: ".$worker->getIPv4()." Result: ",$service_result);
                     if ($service_result["power"] === true) {// The worker is power on so, the service (value) can be up or down
                         $serviceStatus[$service::getServiceName()][$service->getServiceSubName()] = $service_result["service"];
                     }
-                    elseif (($service_result["power"] === false)) {  //The worker is power off
-                        $serviceStatus[$service::getServiceName()][$service->getServiceSubName()] = "error";
-                        //The service is not response
-                        $worker = $this->configWorkerRepository->findBy(['IPv4' => $worker->getIPv4()]);
-                        $worker[0]->setAvailable(0);
-                        $entityManager = $this->entityManager;
-                        $entityManager->persist($worker[0]);
-                        $entityManager->flush();
+                    else { // Healthcheck unreachable: the worker service is down, not the worker itself
+                        // Keep the worker available so the Start button and SSH check remain usable.
+                        $serviceStatus[$service::getServiceName()][$service->getServiceSubName()] = false;
                     }
                 }
             }
@@ -276,7 +272,7 @@ class ServiceController extends Controller
 
         $this->logger->debug("[ServiceController:startServiceAction]::Requested service: ".$requestedService);
 
-        //try {
+        try {
             foreach ($this->getRegistredServices() as $registeredService => $type) {
                 $serviceName = $registeredService::getServiceName();                             
 
@@ -316,22 +312,22 @@ class ServiceController extends Controller
                             $this->sshUser,
                             $this->sshPasswd,
                             $this->LabInstanceRepository,
-                            $this->logger);
+                            $this->logger,
+                            $this->sshPort);
                         if ($service->start() === true)
                             $this->addFlash('success', "Service ".$serviceName." successfully started");
                         else $this->addFlash('danger', "Service ".$serviceName." doesn't start successfully");
                     }
                 }
             }
-            try{
         } catch (ProcessFailedException $e) {
             $this->addFlash('danger', 'Service failed to start.');
-            $this->logger->error("Error starting service ".$service::getServiceName(). "Exception ".$e); 
+            $this->logger->error("Error starting service ".$requestedService." Exception: ".$e->getMessage());
 
             return $this->redirectToRoute('services', ['error' => true]);
         } catch (Exception $e) {
             $this->addFlash('danger', 'Service failed to start.');
-            //$this->logger->error("Error starting service ".$service::getServiceName(). "Exception ".$e); 
+            $this->logger->error("Error starting service ".$requestedService." Exception: ".$e->getMessage());
 
             return $this->redirectToRoute('services', ['error' => true]);
         }
@@ -386,7 +382,8 @@ class ServiceController extends Controller
                             $this->sshUser,
                             $this->sshPasswd,
                             $this->LabInstanceRepository,
-                            $this->logger);
+                            $this->logger,
+                            $this->sshPort);
                         if ($service->stop() === true )
                             $this->addFlash('success', "Service ".$serviceName." successfully stopped");
                         else $this->addFlash('danger', "Service ".$serviceName." doesn't stopped successfully");
@@ -395,12 +392,12 @@ class ServiceController extends Controller
             }
         } catch (ProcessFailedException $e) {
             $this->addFlash('danger', 'Service failed to stop.');
-            $this->logger->error("Error stop service ".$service::getServiceName(). " Exception ".$e); 
+            $this->logger->error("Error stop service ".$requestedService." Exception: ".$e->getMessage());
 
             return $this->redirectToRoute('services', ['error' => true]);
         } catch (Exception $e) {
             $this->addFlash('danger', 'Service failed to stop.');
-            $this->logger->error("Error stop service ".$service::getServiceName(). " Exception ".$e); 
+            $this->logger->error("Error stop service ".$requestedService." Exception: ".$e->getMessage());
 
             return $this->redirectToRoute('services', ['error' => true]);
         }
