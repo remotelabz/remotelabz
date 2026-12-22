@@ -112,6 +112,11 @@
                                             <span class="badge text-bg-secondary">{{ 'Disabled'|trans }}</span>
                                         {% elseif status.status %}
                                             <span class="text-success">✓ {{ status.method }}</span>
+                                            {% if status.sudo is defined and status.sudo %}
+                                                <span class="text-success">— {{ 'sudo ok'|trans }}</span>
+                                            {% elseif status.sudo is defined and status.sudo is same as(false) %}
+                                                <span class="text-danger">— {{ 'sudo KO'|trans }}{% if status.sudo_error is defined and status.sudo_error %} ({{ status.sudo_error|length > 80 ? status.sudo_error|slice(0, 80)~'…' : status.sudo_error }}){% endif %}</span>
+                                            {% endif %}
                                         {% else %}
                                             <span class="text-danger">✗ {{ status.error }}</span>
                                         {% endif %}

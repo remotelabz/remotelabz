@@ -1,5 +1,10 @@
 # Arrêt du service Worker via la console admin : `sudo: a terminal is required to read the password`
 
+> **Statut des correctifs (22/12/2026) :**
+> - **Phase 2 (worker) : ✅ appliquée** dans ce dépôt — `config/sudo/remotelabz-front` + `config/sudo/remotelabz-runtime` (scindés, cf. §2.1), `bin/install.sh` (W1/W2), `bin/remotelabz-worker-update.sh` (W3). Restant : commit + application sur chaque worker (phase 4).
+> - **Phase 1 (débloquer 192.168.11.132) : ⏳ à faire** sur le worker fautif.
+> - **Phase 3 (front) : ✅ appliquée** dans ce dépôt (3.1 `sudo -n`, 3.2 remontée d'erreur dans le flash, 3.3 contrôle sudo dans `ssh-connection-check` + affichage par worker, 4.4 test unitaire). Restant : commit + redémarrage PHP-FPM (phase 4).
+
 > Erreur observée le 22/12/2026 sur `192.168.11.131` (front) → worker `192.168.11.132` :
 >
 > ```
@@ -60,16 +65,17 @@ Scénarios possibles, **par ordre de probabilité** :
 
 - Depuis **Ubuntu 25.10** (et sur **26.04 LTS**), le binaire `sudo` par défaut est **sudo-rs** (réécriture en Rust). L'implémentation historique (GNU sudo, projet sudo.ws) est toujours fournie dans le paquet `sudo`, avec des binaires suffixés `.ws` (`/usr/bin/sudo.ws`, `/usr/bin/visudo.ws`).
 - **sudo-rs ne prend pas en charge les expressions régulières dans sudoers** (confirmé par la FAQ officielle de sudo-rs : « matching commands using regular expressions » est listé comme non supporté). Les lignes `^...$` du fichier sont rejetées → les règles NOPASSWD ne s'appliquent plus → mot de passe requis.
+- **Pire encore pour les wildcards d'arguments** : depuis **sudo-rs 0.2.13** (la version livrée par Ubuntu 26.04), un wildcard dans les *arguments* d'une commande (autre qu'un `*` isolé en dernier argument) est une **erreur de parse explicite** (`visudo` rejette la ligne). Or le fichier contient `/usr/bin/chown root\:remotelabz-worker /var/lib/lxc/*` et `/usr/bin/tar xzf /var/lib/lxc/*` → **le fichier entier est rejeté par sudo-rs**, y compris les règles `systemctl` qui n'auraient pourtant pas de wildcard. Conséquence : un fichier monolithique mélangeant règles explicites et règles avec wildcards est inutilisable sous sudo-rs → **scinder en deux fichiers** (cf. §2.1, option retenue).
 - Le script d'installation du worker gère ce cas (commit `3abab58` « Update install for ubuntu 26 », `bin/install.sh:965-968`) en basculant l'alternative :
   ```bash
   # Install old sudo to allow regex in sudoers
   update-alternatives --list sudo
   update-alternatives --set sudo /usr/bin/sudo.ws
   ```
-  **Mais ce basculement n'est fait qu'à l'installation**, et seulement si le paquet `sudo` (GNU) est présent (le script ne l'installe jamais explicitement). Conséquences :
+  **Mais ce basculement n'est fait qu'à l'installation**, et seulement si le paquet `sudo` (GNU) est présent (le script ne l'installe jamais explicitement, avant la correction §2.2). Conséquences :
   - un worker installé **avant** ce commit → sudo-rs actif → tous les `sudo` du front échouent ;
   - un worker **upgradé 24.04 → 26.04** → sudo-rs devient actif (l'upgrade ne rebascule pas l'alternative) → idem. C'est le cas classique documenté par Canonical ;
-  - `bin/remotelabz-worker-update.sh` (mise à jour du code) **ne recopie ni le fichier sudoers, ni l'alternative** → les workers existants ne sont jamais rattrapés.
+  - `bin/remotelabz-worker-update.sh` (mise à jour du code) recopie le fichier sudoers (depuis le commit `d23a3c8`) **mais ne rebascule jamais l'alternative** → les workers existants ne sont jamais rattrapés (corrigé en §2.3).
 - ⚠️ **Effet collatéral** : si le worker tourne sous sudo-rs, **toutes** les règles du fichier qui comportent des motifs dans les arguments (`chown root\:remotelabz-worker /var/lib/lxc/*`, `tar xzf /var/lib/lxc/*`, …) sont aussi rejetées → la gestion LXC/LVM/réseau du worker est potentiellement cassée aussi, pas seulement le stop du service. À vérifier au diagnostic.
 
 #### Scénario B — Le fichier `/etc/sudoers.d/remotelabz-worker` est absent ou obsolète
@@ -94,8 +100,8 @@ Un fichier sudoers.d qui ne parse pas est ignoré (en partie ou en totalité). �
 |---|------|--------|
 | W1 | `bin/install.sh:965-968` | Le basculement vers `/usr/bin/sudo.ws` **n'installe pas** le paquet `sudo` (GNU) en prérequis et n'est **pas vérifié** (le `success "Old sudo package installed ✔️"` s'affiche quoi qu'il arrive ; avec `set -e` en tête de script, un échec *interrompt l'installation complète* au lieu de signaler un prérequis manquant) |
 | W2 | `bin/install.sh:1015-1017` | Copie du sudoers **sans** `visudo -cf` préalable, **sans** backup de l'ancien fichier |
-| W3 | `bin/remotelabz-worker-update.sh` | La mise à jour du code **ne recopie jamais** le fichier sudoers ni ne revérifie l'alternative → pas de chemin de migration pour les workers existants |
-| W4 | `config/sudo/remotelabz-worker` | Dépendance aux regex (GNU sudo ≥ 1.9.9 uniquement) pour des commandes système simples qui pourraient être listées explicitement |
+| W3 | `bin/remotelabz-worker-update.sh` | La recopie du sudoers **existe** (depuis le commit `d23a3c8`, avec validation `visudo -cf` + `mv` atomique), **mais le script ne rebascule jamais l'alternative sudo ni ne (re)vérifie l'appartenance aux groupes** → pas de chemin de migration complet pour les workers existants (sudo-rs reste actif après un upgrade OS) |
+| W4 | `config/sudo/remotelabz-worker` | Dépendance aux regex (GNU sudo ≥ 1.9.9 uniquement) **et aux wildcards d'arguments** (rejetées au parse par sudo-rs ≥ 0.2.13) pour des commandes système simples qui pouvaient être listées explicitement |
 
 **Front (`remotelabz`)**
 
@@ -160,82 +166,73 @@ grep -E 'SSH_USER_WORKER|SSH_USER_PASSWD|SSH_USER_PRIVATEKEY_FILE|SSH_USER_PUBLI
 
 > Toujours avec une seconde session SSH ouverte.
 
-**Option A (rapide) — remettre GNU sudo en place** (c'est l'intention existante du script d'install) :
+**Option A (rapide) — remettre GNU sudo en place** (c'est l'intention existante du script d'install ; avec GNU sudo, l'ancien fichier monolithique en regex fonctionne tel quel) :
 
 ```bash
 apt-get install -y sudo                      # le paquet GNU (fournit /usr/bin/sudo.ws)
 update-alternatives --set sudo /usr/bin/sudo.ws
 readlink -f "$(command -v sudo)"             # doit répondre /usr/bin/sudo.ws
-cp /etc/sudoers.d/remotelabz-worker{,.bak.$(date +%F)} 2>/dev/null || true
-# recopier la version du dépôt si le fichier local est obsolète :
-cd /opt/remotelabz-worker && cp config/sudo/remotelabz-worker /etc/sudoers.d/ && chmod 440 /etc/sudoers.d/remotelabz-worker
-visudo -c
 usermod -aG remotelabz-worker remotelabz-worker
 sudo -u remotelabz-worker sudo -n systemctl status remotelabz-worker | head -3   # doit fonctionner
 ```
 
-**Option B (recommandée, plus propre) — rendre le sudoers compatible avec les deux implémentations** : appliquer le fichier `config/sudo/remotelabz-worker` de la phase 2 (liste explicite, sans regex/glob) sur le worker, puis l'option A n'est plus nécessaire pour le start/stop du front (les règles runtime LXC/LVM restent quant à elles GNU-only, cf. phase 2).
+**Option B (recommandée, plus propre) — déployer le nouveau sudoers scindé** (phase 2) sur le worker : les règles front (liste explicite) fonctionnent **sous sudo-rs comme sous GNU sudo**, seules les règles runtime LXC/LVM restent GNU-only.
+
+```bash
+cd /opt/remotelabz-worker
+# checkout du dépôt à jour (contient config/sudo/remotelabz-front et remotelabz-runtime)
+visudo -cf config/sudo/remotelabz-front && visudo -cf config/sudo/remotelabz-runtime
+cp -a /etc/sudoers.d/remotelabz-worker{,.bak.$(date +%F)} 2>/dev/null || true
+cp config/sudo/remotelabz-front    /etc/sudoers.d/ && chmod 440 /etc/sudoers.d/remotelabz-front
+cp config/sudo/remotelabz-runtime  /etc/sudoers.d/ && chmod 440 /etc/sudoers.d/remotelabz-runtime
+rm -f /etc/sudoers.d/remotelabz-worker
+# pour le runtime (LXC/LVM) : option A (alternative GNU sudo)
+usermod -aG remotelabz-worker remotelabz-worker
+sudo -u remotelabz-worker sudo -n systemctl status remotelabz-worker | head -3   # doit fonctionner
+```
 
 Puis **tester depuis la console admin** : Stop → Start du worker 192.168.11.132.
 
-### Phase 2 — Corrections côté worker (`remotelabz-worker`)
+### Phase 2 — Corrections côté worker (`remotelabz-worker`) ✅ appliquée le 22/12/2026
 
-#### 2.1 Nouveau `config/sudo/remotelabz-worker` — liste explicite, compatible sudo-rs **et** GNU sudo
+#### 2.1 Sudoers scindés en deux fichiers ✅
 
-Principe : pour les commandes `systemctl` du front, on **liste les unités explicitement** (pas de regex, pas de glob). Les règles runtime (LXC, LVM, réseau, rsync) restent en globs — elles nécessitent GNU sudo, d'où le maintien de l'alternative `sudo.ws` (cf. 2.2).
+**`config/sudo/remotelabz-front`** (remplace `config/sudo/remotelabz-worker`, supprimé) : liste explicite des unités `remotelabz-worker` / `remotelabz-cache` (variantes `.service` et `.timer`, verbes `start`/`stop`/`restart`/`status`/`is-active`), **sans regex ni wildcard** → parsé par sudo-rs **et** GNU sudo. Toute nouvelle unité `remotelabz-*` de `bin/systemd/` doit y être ajoutée (les slices sont statiques, rien à y faire).
 
-> Option plus défensive : scinder en deux fichiers `/etc/sudoers.d/remotelabz-front` (liste explicite, parsé par n'importe quelle implémentation) et `/etc/sudoers.d/remotelabz-runtime` (globs GNU-only), pour que l'échec de parse d'un des deux n'enterre pas l'autre.
+**`config/sudo/remotelabz-runtime`** : règles runtime inchangées (LVM_CMD, LXC_CMD avec `/var/lib/lxc/*`, COPY_CMD, ip/iptables/ovs-vsctl/…) — wildcards d'arguments **GNU sudo uniquement**.
 
-Contenu proposé (à adapter à la liste d'unités réelle — `ls /etc/systemd/system/remotelabz-*` sur un worker de référence) :
+L'option « deux fichiers » (notée « option plus défensive » dans la version initiale du plan) est devenue **nécessaire** : un fichier unique mélangeant règles explicites et wildcards d'arguments serait rejeté **en totalité** par sudo-rs ≥ 0.2.13 (erreur de parse, cf. §2.2 Scénario A), y compris les règles explicites. Scindé, l'échec de parse du fichier runtime sous sudo-rs n'affecte que les règles LXC/LVM/réseau : le start/stop du front continue de fonctionner via `remotelabz-front`.
 
-```sudoers
-# Sudoers RemoteLabz worker — compatible sudo-rs et GNU sudo
-# (pas de regex ni de glob dans les arguments des alias REMOTELABZ_*)
+Les deux fichiers sont validés par `visudo -cf` (GNU sudo 1.9.17) avant installation ; à revalider sur un worker de référence par `sudo -u remotelabz-worker sudo -n systemctl status remotelabz-worker`.
 
-Cmnd_Alias REMOTELABZ_START   = /usr/bin/systemctl start remotelabz-worker, /usr/bin/systemctl start remotelabz-worker.service, /usr/bin/systemctl start remotelabz-cache, /usr/bin/systemctl start remotelabz-cache.service
-Cmnd_Alias REMOTELABZ_STOP    = /usr/bin/systemctl stop remotelabz-worker, /usr/bin/systemctl stop remotelabz-worker.service, /usr/bin/systemctl stop remotelabz-cache, /usr/bin/systemctl stop remotelabz-cache.service
-Cmnd_Alias REMOTELABZ_RESTART = /usr/bin/systemctl restart remotelabz-worker, /usr/bin/systemctl restart remotelabz-worker.service, /usr/bin/systemctl restart remotelabz-cache, /usr/bin/systemctl restart remotelabz-cache.service
-Cmnd_Alias REMOTELABZ_STATUS  = /usr/bin/systemctl status remotelabz-worker, /usr/bin/systemctl status remotelabz-worker.service, /usr/bin/systemctl status remotelabz-cache, /usr/bin/systemctl status remotelabz-cache.service, /usr/bin/systemctl is-active remotelabz-worker, /usr/bin/systemctl is-active remotelabz-worker.service, /usr/bin/systemctl is-active remotelabz-cache, /usr/bin/systemctl is-active remotelabz-cache.service
+#### 2.2 `bin/install.sh` — bascule sudo et installation du sudoers robustes ✅
 
-# Runtime worker (globs : GNU sudo uniquement)
-Cmnd_Alias LVM_CMD  = /usr/sbin/vgs, /usr/sbin/lvs, /usr/sbin/vgdisplay, /usr/sbin/vgcreate, /usr/sbin/pvcreate, /usr/sbin/lvcreate, /usr/sbin/lvremove
-Cmnd_Alias LXC_CMD  = /usr/bin/lxc-create, /usr/bin/lxc-ls, /usr/bin/lxc-destroy, /usr/bin/chown root\:remotelabz-worker /var/lib/lxc/*, /usr/bin/tar xzf /var/lib/lxc/*
-Cmnd_Alias COPY_CMD = /usr/bin/rsync
+- `apt-get install -y sudo` **explicite** avant la bascule d'alternative (W1) ;
+- vérification après bascule : `readlink -f "$(command -v sudo)"` doit être `/usr/bin/sudo.ws`, sinon `exit 1` avec message clair ;
+- installation du sudoers (W2) : validation **préalable** de l'ensemble (`visudo -cf` sur les deux fichiers, avant toute copie), backup de chaque ancien fichier (`.bak.<timestamp>`), copie + `chmod 440`, retrait de l'ancien fichier monolithique `remotelabz-worker` (backup), puis `visudo -c` final.
 
-%remotelabz-worker ALL = (ALL) NOPASSWD: REMOTELABZ_START, REMOTELABZ_STOP, REMOTELABZ_RESTART, REMOTELABZ_STATUS, LVM_CMD, LXC_CMD, /usr/sbin/ip, /usr/sbin/iptables, /usr/bin/ovs-vsctl, /usr/bin/systemd-run, /usr/bin/lsof, /usr/bin/ps x, /usr/sbin/findmnt, /usr/bin/mount, /usr/bin/umount
-%www-data          ALL = (ALL) NOPASSWD: /usr/sbin/ip, /usr/sbin/iptables, /usr/bin/ovs-vsctl, REMOTELABZ_START, REMOTELABZ_STOP, REMOTELABZ_RESTART, REMOTELABZ_STATUS, LVM_CMD, LXC_CMD, /usr/bin/systemd-run, COPY_CMD
-```
+#### 2.3 `bin/remotelabz-worker-update.sh` — migration des workers existants ✅
 
-À valider par `visudo -cf` **et** `sudo -u remotelabz-worker sudo -n systemctl status remotelabz-worker` avant déploiement.
+Le bloc de recopie du sudoers (ajouté en `d23a3c8`, avec `visudo -cf` + `mv` atomique) a été étendu :
 
-#### 2.2 `bin/install.sh` — rendre la bascule sudo robuste
-
-- **Installer explicitement** le paquet GNU : `apt-get install -y sudo` avant la bascule d'alternative ;
-- **Vérifier** après bascule : `readlink -f "$(command -v sudo)"` doit être `/usr/bin/sudo.ws` (sinon `die` avec un message clair) ;
-- **Valider** le sudoers avant activation : `visudo -cf config/sudo/remotelabz-worker`, backup de l'ancien (`cp -a /etc/sudoers.d/remotelabz-worker{,.bak.$(date +%s)}`), puis copie + `chmod 440` + `visudo -c`.
-
-#### 2.3 `bin/remotelabz-worker-update.sh` — migrer les workers existants
-
-Ajouter à la mise à jour (après le `git pull`) :
-
-```bash
-# Sudoers : recopie validée + bascule d'alternative
-[ -f /etc/sudoers.d/remotelabz-worker ] && cp -a /etc/sudoers.d/remotelabz-worker "/etc/sudoers.d/remotelabz-worker.bak.$(date +%s)"
-if visudo -cf "${SOURCE_DIR}/config/sudo/remotelabz-worker" 2>/dev/null; then
-    cp "${SOURCE_DIR}/config/sudo/remotelabz-worker" /etc/sudoers.d/
-    chmod 440 /etc/sudoers.d/remotelabz-worker
-fi
-update-alternatives --set sudo /usr/bin/sudo.ws || true
-usermod -aG remotelabz-worker remotelabz-worker || true
-```
-
-> Si l'option « deux fichiers » est choisie (2.1), adapter les noms copiés.
+- boucle sur les **deux** fichiers (`remotelabz-front`, `remotelabz-runtime`), backup de l'ancien à chaque remplacement ;
+- **retrait** de l'ancien fichier monolithique `/etc/sudoers.d/remotelabz-worker` (backup avant) ;
+- **installation du paquet GNU sudo** si `/usr/bin/sudo.ws` est absent, puis **bascule d'alternative** `update-alternatives --set sudo /usr/bin/sudo.ws` (c'était le point manquant : les workers upgradés 24.04 → 26.04 restaient sous sudo-rs) ;
+- **re-vérification des groupes** : `usermod -aG remotelabz-worker remotelabz-worker` et `… www-data` (Scénario C).
 
 #### 2.4 (Optionnel, à terme) Wrapper au lieu de globs
 
 Si on veut un jour basculer tout le runtime sur sudo-rs, remplacer les globs LXC par un wrapper root (`/usr/local/sbin/remotelabz-lxc` qui valide l'action et le nom de conteneur puis `exec` la commande), autorisé par une seule ligne `NOPASSWD: /usr/local/sbin/remotelabz-lxc *`. Pas urgent tant que l'alternative `sudo.ws` est garantie.
 
-### Phase 3 — Corrections côté front (`remotelabz`)
+### Phase 3 — Corrections côté front (`remotelabz`) ✅ appliquée le 22/12/2026
+
+> Appliquée dans le dépôt front (base `f58744b0`) : 3.1 `sudo -n` dans
+> `WorkerServiceMonitor::start()/stop()`, 3.2 `getLastError()` + détail dans les
+> flashs `start`/`stop` (branche `distant`), 3.3 `testSudoCapability()` dans
+> `SshConnectionMonitor` (champs `sudo`/`sudo_error` par worker) + affichage
+> `sudo ok` / `sudo KO` dans `templates/service/index.html.twig`, et le cas de
+> test 4.4 dans `tests/Service/Monitor/WorkerServiceMonitorTest.php`.
+> 3.4 (POST + anti-CSRF) volontairement non fait (hors périmètre).
 
 #### 3.1 `sudo -n` sur les commandes distantes (échec net et rapide)
 
@@ -295,7 +292,7 @@ Puis afficher dans le template de la page services (là où `ssh-connection-chec
 
 ### Phase 4 — Déploiement et vérification
 
-1. **Worker** : merger les changements (2.1-2.3), puis appliquer sur **chaque** worker via le snippet de la phase 1 (ou attendre la prochaine mise à jour `remotelabz-worker-update.sh`) — commencer par `192.168.11.132`, puis les autres (liste = `config_workers` côté front).
+1. **Worker** : commit + merge des changements (2.1-2.3, prêts dans le dépôt au 22/12/2026), puis appliquer sur **chaque** worker via le snippet de la phase 1 (ou attendre la prochaine mise à jour `remotelabz-worker-update.sh`, qui fait désormais la migration complète) — commencer par `192.168.11.132`, puis les autres (liste = `config_workers` côté front).
 2. **Front** : merger les changements (3.1-3.3), redémarrer PHP-FPM, tester.
 3. **Tests fonctionnels** sur chaque worker :
    - console admin → **Stop** → flash « successfully stopped » ;
@@ -310,7 +307,7 @@ Puis afficher dans le template de la page services (là où `ssh-connection-chec
 ## 5. Résumé des causes (TL;DR)
 
 1. **Direct** : `sudo` sur le worker exige un mot de passe pour `systemctl stop remotelabz-worker` (aucune règle NOPASSWD applicable), et `ssh2_exec` du front ne fournit pas de terminal → échec immédiat.
-2. **Profonde** (à confirmer au diagnostic §3, scénario le plus probable) : le worker `192.168.11.132` a un **sudo-rs** actif (Ubuntu 25.10/26.04) qui **ne lit pas les regex** du fichier `/etc/sudoers.d/remotelabz-worker` → toutes les règles du fichier sont mortes. Le script d'install bascule bien l'alternative vers GNU sudo (`sudo.ws`) **mais uniquement à l'installation**, sans installer le paquet GNU, sans vérification, et la **mise à jour du code ne migre jamais** les workers existants.
+2. **Profonde** (à confirmer au diagnostic §3, scénario le plus probable) : le worker `192.168.11.132` a un **sudo-rs** actif (Ubuntu 25.10/26.04) qui **rejette le fichier** `/etc/sudoers.d/remotelabz-worker` en entier (regex non supportées ; wildcards d'arguments = erreur de parse depuis sudo-rs 0.2.13) → toutes les règles du fichier sont mortes. Le script d'install bascule bien l'alternative vers GNU sudo (`sudo.ws`) **mais uniquement à l'installation**, sans installer le paquet GNU, sans vérification ; la mise à jour du code recopie bien le sudoers (depuis `d23a3c8`) **mais ne rebascule jamais l'alternative ni ne revérifie les groupes** → les workers existants ne sont jamais rattrapés.
 3. **Secondaires** : pas de remontée d'erreur utile dans la UI (flash générique), pas de contrôle proactif du sudo, `sudo` sans `-n`.
 
 ## 6. Notes de sécurité

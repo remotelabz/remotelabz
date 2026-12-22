@@ -20,6 +20,7 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
     private $sshUser;
     private $sshPassword;
     private $sshPort;
+    private $lastError = '';
 
     public function __construct(
         string $workerPort,
@@ -67,7 +68,9 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
                 $this->publicKeyFile,
                 $this->privateKeyFile
             );
-            $cmd = "sudo systemctl restart remotelabz-worker";
+            // -n : sudo échoue immédiatement (« a password is required ») au lieu
+            // du message TTY si la règle NOPASSWD est absente côté worker
+            $cmd = "sudo -n systemctl restart remotelabz-worker";
             $this->executeRemoteCommand($connection, $cmd);
             ssh2_disconnect($connection);
             $connection = null;
@@ -94,6 +97,7 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
             if ($connection) {
                 @ssh2_disconnect($connection);
             }
+            $this->lastError = $e->getMessage();
             $this->logger->error("Error to start remotelabz-worker service on ".$this->workerServer." with ssh: ".$e->getMessage());
             return false;
         }
@@ -120,7 +124,9 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
                 $this->publicKeyFile,
                 $this->privateKeyFile
             );
-            $cmd = "sudo systemctl stop remotelabz-worker";
+            // -n : sudo échoue immédiatement (« a password is required ») au lieu
+            // du message TTY si la règle NOPASSWD est absente côté worker
+            $cmd = "sudo -n systemctl stop remotelabz-worker";
             $this->executeRemoteCommand($connection, $cmd);
             ssh2_disconnect($connection);
             $connection = null;
@@ -130,6 +136,7 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
             if ($connection) {
                 @ssh2_disconnect($connection);
             }
+            $this->lastError = $e->getMessage();
             $this->logger->error("Failed to stop service via ssh: ".$e->getMessage());
             return false;
         }
@@ -247,5 +254,14 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
         }
 
         throw new Exception('Unable to determine remote command exit code');
+    }
+
+    /**
+     * Renvoie le dernier message d'erreur rencontré par start()/stop()
+     * (vide si aucune erreur, ou si la dernière opération a réussi).
+     */
+    public function getLastError(): string
+    {
+        return $this->lastError;
     }
 }

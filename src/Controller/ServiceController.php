@@ -316,7 +316,11 @@ class ServiceController extends Controller
                             $this->sshPort);
                         if ($service->start() === true)
                             $this->addFlash('success', "Service ".$serviceName." successfully started");
-                        else $this->addFlash('danger', "Service ".$serviceName." doesn't start successfully");
+                        else {
+                            $detail = method_exists($service, 'getLastError') ? trim($service->getLastError()) : '';
+                            $detail = $detail !== '' ? ' — '.mb_substr($detail, 0, 200) : '';
+                            $this->addFlash('danger', "Service ".$serviceName." doesn't start successfully".$detail);
+                        }
                     }
                 }
             }
@@ -386,7 +390,11 @@ class ServiceController extends Controller
                             $this->sshPort);
                         if ($service->stop() === true )
                             $this->addFlash('success', "Service ".$serviceName." successfully stopped");
-                        else $this->addFlash('danger', "Service ".$serviceName." doesn't stopped successfully");
+                        else {
+                            $detail = method_exists($service, 'getLastError') ? trim($service->getLastError()) : '';
+                            $detail = $detail !== '' ? ' — '.mb_substr($detail, 0, 200) : '';
+                            $this->addFlash('danger', "Service ".$serviceName." doesn't stopped successfully".$detail);
+                        }
                     }
                 }
             }

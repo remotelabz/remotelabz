@@ -46,4 +46,40 @@ class WorkerServiceMonitorTest extends TestCase
                 && str_contains($record['message'], 'Error to start remotelabz-worker service')
         ));
     }
+
+    public function testStopSurfacesRemoteSudoPasswordError(): void
+    {
+        $monitor = new class (
+            '8081',
+            '192.0.2.1',
+            '',
+            '',
+            'remotelabz-worker',
+            'unused',
+            $this->createMock(LabInstanceRepository::class),
+            null,
+            '1'
+        ) extends WorkerServiceMonitor {
+            public ?string $lastCommand = null;
+
+            public function ssh($host, $port, $username, $password, $publicKeyFile, $privateKeyFile)
+            {
+                return null; // connexion « authentifiée » simulée
+            }
+
+            public function executeRemoteCommand($connection, $command)
+            {
+                $this->lastCommand = $command;
+                throw new \Exception('Remote command failed with exit code 1: sudo: a password is required');
+            }
+        };
+
+        $this->assertFalse($monitor->stop());
+
+        // La commande distante doit utiliser sudo -n (échec net, pas de TTY)
+        $this->assertSame('sudo -n systemctl stop remotelabz-worker', $monitor->lastCommand);
+
+        // L'erreur distante est remontée via getLastError() pour le flash admin
+        $this->assertStringContainsString('sudo: a password is required', $monitor->getLastError());
+    }
 }
