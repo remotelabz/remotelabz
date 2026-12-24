@@ -125,6 +125,10 @@ services:
         arguments:
             $routeManager: '@App\Service\Network\RouteManagerService'
 
+    App\Service\Monitor\MessengerConnectionMonitor:
+        arguments:
+            $frontTransport: '@messenger.transport.front'
+
     # Command utilise le RouteManagerService
     App\Command\RouteMonitorCommand:
         arguments:

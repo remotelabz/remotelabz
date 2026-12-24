@@ -222,6 +222,64 @@ class ReferenceFileManagerTest extends TestCase
         $this->assertNull($result);
     }
 
+    public function testAdminCatalogReferenceTracksExistingFrontFile(): void
+    {
+        file_put_contents($this->imageDirectory.'/image.qcow2', 'image-data');
+
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->expects($this->once())
+            ->method('persist')
+            ->with($this->isInstanceOf(ReferenceFile::class));
+        $entityManager->expects($this->once())->method('flush');
+        $referenceFileRepository = $this->createMock(ReferenceFileRepository::class);
+        $referenceFileRepository->method('findOneByTypeAndFilename')
+            ->with(ReferenceFile::TYPE_IMAGE, 'image.qcow2')
+            ->willReturn(null);
+
+        $manager = $this->createManager(
+            $entityManager,
+            $referenceFileRepository,
+            $this->createMock(WorkerFileRepository::class),
+            $this->createMock(ConfigWorkerRepository::class),
+            $this->createMock(OperatingSystemRepository::class),
+            $this->createMock(IsoRepository::class)
+        );
+
+        $reference = $manager->ensureCatalogReference(ReferenceFile::TYPE_IMAGE, 'image.qcow2');
+
+        $this->assertSame(ReferenceFile::ORIGIN_UPLOAD_FRONT, $reference->getOrigin());
+        $this->assertSame(ReferenceFile::STATUS_STAGED, $reference->getStatus());
+        $this->assertSame(strlen('image-data'), $reference->getSizeBytes());
+    }
+
+    public function testAdminCatalogReferenceMarksFrontPurgedFileAsMissingUntilInventory(): void
+    {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->expects($this->once())
+            ->method('persist')
+            ->with($this->isInstanceOf(ReferenceFile::class));
+        $entityManager->expects($this->once())->method('flush');
+        $referenceFileRepository = $this->createMock(ReferenceFileRepository::class);
+        $referenceFileRepository->method('findOneByTypeAndFilename')
+            ->with(ReferenceFile::TYPE_LXC, 'ubuntu')
+            ->willReturn(null);
+
+        $manager = $this->createManager(
+            $entityManager,
+            $referenceFileRepository,
+            $this->createMock(WorkerFileRepository::class),
+            $this->createMock(ConfigWorkerRepository::class),
+            $this->createMock(OperatingSystemRepository::class),
+            $this->createMock(IsoRepository::class)
+        );
+
+        $reference = $manager->ensureCatalogReference(ReferenceFile::TYPE_LXC, 'ubuntu');
+
+        $this->assertSame(ReferenceFile::ORIGIN_LXC_BASE, $reference->getOrigin());
+        $this->assertSame(ReferenceFile::STATUS_MISSING, $reference->getStatus());
+        $this->assertNotNull($reference->getFrontPurgedAt());
+    }
+
     public function testDeletionPropagatedEvenIfFrontFilePurged(): void
     {
         $reference = new ReferenceFile(ReferenceFile::TYPE_ISO, 'debian.iso', 'rev-1');

@@ -203,6 +203,43 @@ class ReferenceFileManager
     }
 
     /**
+     * Ensures that an entity-backed file is represented in the sync catalogue.
+     * This is used by the admin inventory page when a file has not yet been
+     * reconciled by the nightly service.
+     */
+    public function ensureCatalogReference(string $type, string $filename): ReferenceFile
+    {
+        $this->assertValidFilename($filename);
+        if (!in_array($type, self::ALLOWED_TYPES, true)) {
+            throw new \InvalidArgumentException(sprintf('Unsupported file type "%s".', $type));
+        }
+
+        $reference = $this->referenceFileRepository->findOneByTypeAndFilename($type, $filename);
+        if (null !== $reference) {
+            return $reference;
+        }
+
+        $reference = new ReferenceFile($type, $filename, $this->generateRevision());
+        $stagingPath = $this->getStagingPath($type, $filename);
+        if (null !== $stagingPath && is_file($stagingPath)) {
+            $reference->setOrigin(ReferenceFile::ORIGIN_UPLOAD_FRONT);
+            $reference->setSizeBytes(filesize($stagingPath) ?: null);
+            $reference->setStatus(ReferenceFile::STATUS_STAGED);
+        } else {
+            $reference->setOrigin(ReferenceFile::TYPE_LXC === $type
+                ? ReferenceFile::ORIGIN_LXC_BASE
+                : ReferenceFile::ORIGIN_WORKER_EXPORT);
+            $reference->setFrontPurgedAt(new \DateTime());
+            $reference->setStatus(ReferenceFile::STATUS_MISSING);
+        }
+
+        $this->entityManager->persist($reference);
+        $this->entityManager->flush();
+
+        return $reference;
+    }
+
+    /**
      * Distribue un fichier depuis le front vers les workers disponibles et joignables.
      *
      * @return int nombre de workers ciblés

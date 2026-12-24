@@ -153,6 +153,16 @@ class ReferenceFileSyncManager
     }
 
     /**
+     * Retrieves the current file inventory of a worker.
+     *
+     * @return array{reachable: bool, files: array<string, bool>, raw: array|null, error: string|null}
+     */
+    public function getWorkerInventory(\App\Entity\ConfigWorker $worker): array
+    {
+        return $this->fetchWorkerInventory($worker);
+    }
+
+    /**
      * Exécute un run de synchronisation complet.
      *
      * @param array{

@@ -8,6 +8,7 @@ use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use FOS\RestBundle\Controller\AbstractFOSRestController;
 use App\Service\Network\NetworkManager;
+use App\Service\Monitor\MessengerConnectionMonitor;
 use App\Service\System\FrontendStatus;
 use App\Service\Worker\WorkerManager;
 
@@ -58,7 +59,11 @@ class Controller extends AbstractFOSRestController
     }
 
     #[Route(path: '/admin', name: 'admin')]
-    public function adminAction(WorkerManager $workerManager, FrontendStatus $frontendStatus)
+    public function adminAction(
+        WorkerManager $workerManager,
+        FrontendStatus $frontendStatus,
+        MessengerConnectionMonitor $messengerConnectionMonitor
+    )
     {
         $workersSystemdStatus = $workerManager->checkWorkersSystemdStatusAction();
         $usages = ['front' => $frontendStatus->getUsage()];
@@ -69,6 +74,7 @@ class Controller extends AbstractFOSRestController
             'frontStatus' => $frontendStatus->getStatus(),
             'workersSystemdStatus' => $workersSystemdStatus,
             'usages' => $usages,
+            'messengerStatus' => $messengerConnectionMonitor->getStatus(),
         ]);
     }
 

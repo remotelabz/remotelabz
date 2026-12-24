@@ -73,6 +73,81 @@ chmod ug+rw /opt/remotelabz/config/templates/*
 chmod g+w /opt/remotelabz/public/uploads -R
 chmod g+r config/jwt/private.pem
 chmod g+w /opt/remotelabz/config/packages/messenger.yaml
+# Install the current application sudo rules only after validating both the
+# source file and the complete sudoers configuration. Keep a rollback copy in
+# case adding the file makes the system-wide configuration invalid.
+SUDOERS_SOURCE=/opt/remotelabz/config/sudo/remotelabz
+SUDOERS_TARGET=/etc/sudoers.d/remotelabz
+if [ ! -f "$SUDOERS_SOURCE" ]; then
+    echo "ERROR: sudoers source file not found: $SUDOERS_SOURCE"
+    exit 1
+fi
+if ! visudo -c -f "$SUDOERS_SOURCE"; then
+    echo "ERROR: refusing to install invalid sudoers source: $SUDOERS_SOURCE"
+    exit 1
+fi
+SUDOERS_TEMP=$(mktemp /etc/sudoers.d/.remotelabz.XXXXXX) || {
+    echo "ERROR: unable to create temporary sudoers file"
+    exit 1
+}
+if ! install -o root -g root -m 0440 "$SUDOERS_SOURCE" "$SUDOERS_TEMP"; then
+    rm -f "$SUDOERS_TEMP"
+    echo "ERROR: unable to prepare sudoers file"
+    exit 1
+fi
+if ! visudo -c -f "$SUDOERS_TEMP"; then
+    rm -f "$SUDOERS_TEMP"
+    echo "ERROR: refusing to install invalid staged sudoers file"
+    exit 1
+fi
+SUDOERS_BACKUP=
+if [ -e "$SUDOERS_TARGET" ] || [ -L "$SUDOERS_TARGET" ]; then
+    SUDOERS_BACKUP=$(mktemp /etc/sudoers.d/.remotelabz.backup.XXXXXX) || {
+        rm -f "$SUDOERS_TEMP"
+        echo "ERROR: unable to create sudoers rollback file"
+        exit 1
+    }
+    if ! cp -a "$SUDOERS_TARGET" "$SUDOERS_BACKUP"; then
+        rm -f "$SUDOERS_TEMP" "$SUDOERS_BACKUP"
+        echo "ERROR: unable to back up existing sudoers file"
+        exit 1
+    fi
+fi
+if ! mv -f "$SUDOERS_TEMP" "$SUDOERS_TARGET"; then
+    rm -f "$SUDOERS_TEMP"
+    if [ -n "$SUDOERS_BACKUP" ]; then
+        rm -f "$SUDOERS_BACKUP"
+    fi
+    echo "ERROR: unable to install sudoers file"
+    exit 1
+fi
+if ! visudo -c; then
+    echo "ERROR: system sudoers validation failed; restoring previous configuration"
+    if [ -n "$SUDOERS_BACKUP" ]; then
+        mv -f "$SUDOERS_BACKUP" "$SUDOERS_TARGET"
+    else
+        rm -f "$SUDOERS_TARGET"
+    fi
+    exit 1
+fi
+if [ -n "$SUDOERS_BACKUP" ]; then
+    rm -f "$SUDOERS_BACKUP"
+fi
+# Keep systemd unit files linked to the deployed checkout so new and changed
+# application units are discovered by systemd after the daemon reload below.
+SYSTEMD_UNIT_DIR=/etc/systemd/system
+for unit_file in /opt/remotelabz/bin/systemd/*.service \
+    /opt/remotelabz/bin/systemd/*.timer \
+    /opt/remotelabz/bin/systemd/*.socket \
+    /opt/remotelabz/bin/systemd/*.target \
+    /opt/remotelabz/bin/systemd/*.slice; do
+    [ -f "$unit_file" ] || continue
+    unit_name=$(basename "$unit_file")
+    if ! ln -sfn "$unit_file" "$SYSTEMD_UNIT_DIR/$unit_name"; then
+        echo "ERROR: unable to link systemd unit $unit_file"
+        exit 1
+    fi
+done
 sed -i '/push "route/d' /etc/openvpn/server/server.conf
 NETWORK=`awk -F "=" '/BASE_NETWORK=/{print $2}' .env.local`
 NETWORK_MASK=`awk -F "=" '/BASE_NETWORK_NETMASK=/{print $2}' .env.local`

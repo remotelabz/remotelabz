@@ -35,27 +35,24 @@ et timers de RemoteLabz.
 
 ## Installation
 
-### 1. Copier les fichiers dans /etc/systemd/system
+### 1. Lier les fichiers dans /etc/systemd/system
 
 ```bash
-sudo cp remotelabz-clean-notification.service /etc/systemd/system/
-sudo cp remotelabz-clean-notification.timer /etc/systemd/system/
-sudo cp remotelabz-git-version-update.service /etc/systemd/system/
-sudo cp remotelabz-git-version-update.timer /etc/systemd/system/
-sudo cp remotelabz-route-monitor.service /etc/systemd/system/
-sudo cp remotelabz-route-monitor.timer /etc/systemd/system/
-sudo cp remotelabz-instance-reconcile.service /etc/systemd/system/
-sudo cp remotelabz-instance-reconcile.timer /etc/systemd/system/
-sudo cp remotelabz-instance-ips.service /etc/systemd/system/
-sudo cp remotelabz-instance-ips.timer /etc/systemd/system/
-sudo cp remotelabz-login-logs.service /etc/systemd/system/
-sudo cp remotelabz-login-logs.timer /etc/systemd/system/
-sudo cp remotelabz-scheduled-actions.service /etc/systemd/system/
-sudo cp remotelabz-scheduled-actions.timer /etc/systemd/system/
-sudo cp remotelabz.service /etc/systemd/system/
-sudo cp remotelabz-proxy.service /etc/systemd/system/
-sudo cp remotelabz-files-sync.service /etc/systemd/system/
+cd /opt/remotelabz
+for unit_file in bin/systemd/*.service bin/systemd/*.timer bin/systemd/*.socket bin/systemd/*.target bin/systemd/*.slice; do
+    [ -f "$unit_file" ] || continue
+    sudo ln -sfn "/opt/remotelabz/$unit_file" "/etc/systemd/system/${unit_file##*/}"
+done
 ```
+
+`bin/remotelabz-update.sh` crée/actualise ces liens à chaque mise à jour avant
+le `daemon-reload`, afin que toute unité suivie dans `bin/systemd` soit chargée
+par systemd et affichée dans la page de santé admin.
+
+Les contrôles start/restart/stop de cette page utilisent les autorisations
+strictement limitées de `config/sudo/remotelabz`. `bin/remotelabz-update.sh`
+valide ce fichier, le déploie dans `/etc/sudoers.d/remotelabz` avec les
+permissions `root:root 0440`, puis vérifie la configuration sudoers complète.
 
 ### 2. Recharger la configuration systemd
 

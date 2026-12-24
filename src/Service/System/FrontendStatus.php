@@ -42,12 +42,13 @@ class FrontendStatus
     public function getStatus(): array
     {
         $services = [];
+        $applicationUnits = $this->systemdUnitClassifier->discoverUnits();
         $units = array_values(array_unique(array_merge(
             self::SYSTEM_UNITS,
-            $this->systemdUnitClassifier->discoverUnits()
+            $applicationUnits
         )));
         foreach ($units as $unit) {
-            $service = $this->getUnitStatus($unit);
+            $service = $this->getUnitStatus($unit, in_array($unit, $applicationUnits, true));
             if (null === $service) {
                 continue;
             }
@@ -67,7 +68,19 @@ class FrontendStatus
             'running' => $summary['running'],
             'has_error' => $summary['has_error'],
             'services' => $services,
+            'managed_units' => $applicationUnits,
         ];
+    }
+
+    /**
+     * Units managed by this application on the front and safe to expose to
+     * the admin systemd controls.
+     *
+     * @return string[]
+     */
+    public function getManagedUnitNames(): array
+    {
+        return $this->systemdUnitClassifier->discoverUnits();
     }
 
     /**
@@ -88,7 +101,7 @@ class FrontendStatus
         ];
     }
 
-    private function getUnitStatus(string $unit): ?array
+    private function getUnitStatus(string $unit, bool $required): ?array
     {
         $output = @shell_exec(sprintf(
             'systemctl show --no-legend %s -p LoadState -p Description -p ActiveState -p SubState -p UnitFileState -p MainPID -p ActiveEnterTimestamp -p Result -p ExecMainStartTimestamp 2>/dev/null',
@@ -96,7 +109,10 @@ class FrontendStatus
         ));
         if (false === $output) {
             $this->logger->error('[FrontendStatus]::systemctl show failed for unit '.$unit);
-            return null;
+            if (!$required) {
+                return null;
+            }
+            $output = '';
         }
 
         $props = [];
@@ -107,20 +123,23 @@ class FrontendStatus
             }
         }
 
-        // Unit does not exist on this host (e.g. optional service not installed)
-        if ('not-found' === ($props['LoadState'] ?? 'not-found')) {
+        // Optional system dependencies may not be installed on every front
+        // server, but every unit tracked in bin/systemd must remain visible.
+        if ('not-found' === ($props['LoadState'] ?? 'not-found') && !$required) {
             return null;
         }
 
+        $loadState = $props['LoadState'] ?? ($required ? 'unknown' : 'not-found');
         $activeState = $props['ActiveState'] ?? 'inactive';
 
         return [
             'name' => $unit,
             'description' => $props['Description'] ?? $unit,
+            'load_state' => $loadState,
             'is_running' => 'active' === $activeState,
             'active_state' => $activeState,
             'sub_state' => $props['SubState'] ?? '',
-            'unit_file_state' => $props['UnitFileState'] ?? 'unknown',
+            'unit_file_state' => $props['UnitFileState'] ?? ('not-found' === $loadState ? 'not-found' : 'unknown'),
             'main_pid' => isset($props['MainPID']) && '0' !== $props['MainPID'] ? (int) $props['MainPID'] : null,
             'active_since' => ($props['ActiveEnterTimestamp'] ?? '') !== '' ? $props['ActiveEnterTimestamp'] : null,
             // Last run of the service ("Result" is "success" by default for

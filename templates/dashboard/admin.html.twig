@@ -18,6 +18,11 @@
 {% block wrapper %}
 <div class="container">
     <h2>Services health</h2>
+    <p>
+        <a class="btn btn-outline-primary" href="{{ path('admin_reference_files_index') }}">
+            Operating system and ISO distribution
+        </a>
+    </p>
 
     {% if workersSystemdStatus is empty %}
         <div class="alert alert-warning">No worker configured.</div>
@@ -49,6 +54,19 @@
                 {% endif %}
             </div>
             {% if status.reachable %}
+                {% if status.worker == 'front' %}
+                    <div class="card-body pt-3">
+                        <h6>RabbitMQ / Messenger transport</h6>
+                        {% if messengerStatus.connected %}
+                            <span class="badge text-bg-success">Connected</span>
+                        {% else %}
+                            <div class="alert alert-danger mb-2">
+                                <strong>Connection failed:</strong> {{ messengerStatus.error }}
+                            </div>
+                        {% endif %}
+                        <small class="text-muted">Checked at {{ messengerStatus.checked_at|date('Y-m-d H:i:s') }}</small>
+                    </div>
+                {% endif %}
                 {% set usage = usages[status.worker] | default(null) %}
                 <div class="card-body pt-3">
                     <h6>Usage</h6>
@@ -102,19 +120,22 @@
                             <th>Unit file</th>
                             <th>PID</th>
                             <th>Active since</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for service in status.services %}
                             {# oneshot OK via its timer: armed timer + last run succeeded #}
                             {% set pairOk = service.pair_ok | default(false) %}
-                            {% set stateClass = pairOk
-                                ? 'text-success font-weight-bold'
-                                : (service.is_running
+                            {% set stateClass = service.missing | default(false)
+                                ? 'text-danger font-weight-bold'
+                                : (pairOk
                                     ? 'text-success font-weight-bold'
-                                    : (service.active_state == 'failed' ? 'text-danger font-weight-bold'
-                                    : (service.sub_state == 'waiting' ? 'text-success'
-                                    : 'text-muted'))) %}
+                                    : (service.is_running
+                                        ? 'text-success font-weight-bold'
+                                        : (service.active_state == 'failed' ? 'text-danger font-weight-bold'
+                                        : (service.sub_state == 'waiting' ? 'text-success'
+                                        : 'text-muted')))) %}
                             {% set since = service.active_since is not null ? service.active_since
                                 : (service.last_run | default(null) is not null ? service.last_run | default(null) : null) %}
                             <tr>
@@ -126,7 +147,9 @@
                                 </td>
                                 <td>{{ service.description }}</td>
                                 <td class="{{ stateClass }}">
-                                    {% if pairOk %}
+                                    {% if service.missing | default(false) %}
+                                        not installed
+                                    {% elseif pairOk %}
                                         active (via timer)
                                     {% else %}
                                         {{ service.active_state }}
@@ -141,6 +164,18 @@
                                 <td>{{ service.unit_file_state }}</td>
                                 <td>{{ service.main_pid is not null ? service.main_pid : '-' }}</td>
                                 <td>{{ since is not null ? since : '-' }}</td>
+                                <td class="text-nowrap">
+                                    {% if status.worker == 'front' and service.name in status.managed_units and service.kind in ['service', 'timer'] %}
+                                        {% for action, buttonClass in {'start': 'btn-outline-success', 'restart': 'btn-outline-primary', 'stop': 'btn-outline-danger'} %}
+                                            <form method="post" action="{{ path('admin_systemd_unit_action', {unit: service.name, action: action}) }}" class="d-inline" {% if action == 'stop' %}onsubmit="return confirm('Stop {{ service.name|e('js') }}?');"{% endif %}>
+                                                <input type="hidden" name="_token" value="{{ csrf_token('admin_systemd_' ~ action ~ '_' ~ service.name) }}">
+                                                <button type="submit" class="btn btn-sm {{ buttonClass }}">{{ action|capitalize }}</button>
+                                            </form>
+                                        {% endfor %}
+                                    {% else %}
+                                        <span class="text-muted">-</span>
+                                    {% endif %}
+                                </td>
                             </tr>
                         {% endfor %}
                     </tbody>
