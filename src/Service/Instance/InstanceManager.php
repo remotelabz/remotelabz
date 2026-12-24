@@ -77,7 +77,6 @@ class InstanceManager
     protected $deviceInstanceRepository;
     protected $networkInterfaceInstanceRepository;
     protected $controlProtocolTypeInstanceRepository;
-    protected $workerServer;
     protected $workerPort;
     protected $publicAddress;
     protected $rootDirectory;
@@ -116,7 +115,6 @@ class InstanceManager
         PictureRepository $PictureRepository,
         OperatingSystemRepository $OperatingSystemRepository,
         ConfigWorkerRepository $configWorkerRepository,
-        string $workerServer,
         string $workerPort,
         string $rootDirectory,
         bool $singleServer,
@@ -143,7 +141,6 @@ class InstanceManager
         $this->TextObjectRepository=$TextObjectRepository;
         $this->PictureRepository=$PictureRepository;
         $this->OperatingSystemRepository=$OperatingSystemRepository;
-        $this->workerServer = $workerServer;
         $this->workerPort = $workerPort;
         $this->rootDirectory = $rootDirectory;
         $this->proxyManager = $proxyManager;

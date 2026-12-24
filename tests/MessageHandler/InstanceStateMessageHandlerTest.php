@@ -194,10 +194,11 @@ class InstanceStateMessageHandlerTest extends TestCase
             ->method('markError')
             ->with(null, null, null, 'uuid-101', '10.0.0.1', null, 'front');
 
-        // Pas d'utilisateur concerné (copie automatique) : la notification
-        // initiale du STATE_ERROR part avec une liste vide, puis la recherche
-        // d'administrateurs (userRepository) ne trouve personne.
-        $this->notificationService->expects($this->once())->method('error');
+        // Pas d'utilisateur concerné (copie automatique) : pas de notification
+        // générique avec une liste d'utilisateurs vide (qui déclenchait le
+        // warning NotificationService), et la recherche d'administrateurs
+        // (userRepository) ne trouve personne ici.
+        $this->notificationService->expects($this->never())->method('error');
 
         $message = new InstanceStateMessage(
             InstanceStateMessage::TYPE_DEVICE,
@@ -220,7 +221,9 @@ class InstanceStateMessageHandlerTest extends TestCase
             ->method('markError')
             ->with(9, 'rev-9', 'iso', 'debian.iso', '10.0.0.3', 'rsync failed', null);
 
-        $this->notificationService->expects($this->once())->method('error');
+        // Erreur de copie de fichier sans user_id : pas de notification
+        // générique avec une liste vide (warning NotificationService).
+        $this->notificationService->expects($this->never())->method('error');
 
         $message = new InstanceStateMessage(
             InstanceStateMessage::TYPE_DEVICE,
@@ -234,6 +237,41 @@ class InstanceStateMessageHandlerTest extends TestCase
                 'filename' => 'debian.iso',
                 'worker_dest_ip' => '10.0.0.3',
                 'error' => 'rsync failed',
+            ]
+        );
+
+        $handler($message);
+    }
+
+    public function testErrorCopy2WorkerDevNotifiesInitiatingUserDirectly(): void
+    {
+        $handler = $this->createHandler();
+
+        $this->referenceFileManager->expects($this->once())
+            ->method('markError')
+            ->with(9, 'rev-9', 'lxc', 'ubuntu', '10.0.0.3', 'not enough free space', null);
+
+        $this->notificationService->expects($this->once())
+            ->method('error')
+            ->with(
+                ['42'],
+                'Error when try to copy uuid-204 image to worker 10.0.0.3',
+                'uuid-204'
+            );
+
+        $message = new InstanceStateMessage(
+            InstanceStateMessage::TYPE_DEVICE,
+            'uuid-204',
+            InstanceStateMessage::STATE_ERROR,
+            [
+                'state' => InstanceActionMessage::ACTION_COPY2WORKER_DEV,
+                'reference_id' => 9,
+                'revision' => 'rev-9',
+                'file_type' => 'lxc',
+                'filename' => 'ubuntu',
+                'worker_dest_ip' => '10.0.0.3',
+                'user_id' => '42',
+                'error' => 'not enough free space',
             ]
         );
 

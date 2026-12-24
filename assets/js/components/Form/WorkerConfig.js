@@ -77,17 +77,28 @@ function WorkerConfig(props = {workers, nbWorkers}) {
     }
     function changeAvailable(id, available) {
         Remotelabz.configWorker.update(id, { available: available })
-        .then(() => {
-            const msg = available === 1 ? 'Worker is enabled' : 'Worker is disabled';
+        .then((result) => {
+            const updated = result.data || {};
+            const savedAvailable = updated.available === true || updated.available === 1 || updated.available === '1';
+            if (Boolean(savedAvailable) !== Boolean(available)) {
+                toast.error(available ? 'Worker could not be enabled.' : 'Worker could not be disabled.', {
+                    autoClose: 10000,
+                });
+                refresh();
+                return;
+            }
+            const msg = available ? 'Worker is enabled' : 'Worker is disabled';
             toast.success(msg, {});
             refresh();
         })
         .catch((error) => {
             // Ce bloc s'exécute si la promesse est rejetée (s'il y a une erreur)
             console.error("Erreur lors de la mise à jour du worker :", error);
-            toast.error("Échec de la mise à jour du worker.", {
-                // Options supplémentaires pour le toast d'erreur si nécessaire
+            const message = error.response?.data?.message;
+            toast.error(message || "Échec de la mise à jour du worker.", {
+                autoClose: 10000,
             });
+            refresh();
         });
     }
     

@@ -4,6 +4,7 @@ namespace App\Service\Monitor;
 
 use Exception;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\RequestException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use App\Repository\LabInstanceRepository;
@@ -21,6 +22,8 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
     private $sshPassword;
     private $sshPort;
     private $lastError = '';
+    protected $healthCheckAttempts = 6;
+    protected $healthCheckDelayMs = 500;
 
     public function __construct(
         string $workerPort,
@@ -56,6 +59,7 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
 
     public function start()
     {
+        $this->lastError = '';
         $this->logger->info("Try to start remotelabz-worker service worker: ".$this->workerServer. " Port: ".$this->workerPort);
 
         $connection = null;
@@ -74,6 +78,11 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
             $this->executeRemoteCommand($connection, $cmd);
             ssh2_disconnect($connection);
             $connection = null;
+
+            // Un restart systemctl réussi (code 0) ne garantit pas que le
+            // worker répond réellement : on vérifie le healthcheck HTTP avant
+            // d'annoncer un succès à l'administrateur.
+            $this->waitForHealthyWorker();
             $this->logger->info("remotelabz-worker service started with ssh on ".$this->workerServer);
 
             //Looking for all routes to lab on this worker
@@ -105,6 +114,7 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
 
     public function stop()
     {
+        $this->lastError = '';
         $this->logger->info("Try to stop remotelabz-worker service worker: ".$this->workerServer. " Port: ".$this->workerPort);
 
         $this->logger->debug("[WorkerServiceMonitor:stop]::Try to use ssh with pubkey ",
@@ -152,17 +162,79 @@ class WorkerServiceMonitor extends AbstractServiceMonitor
             return array(
                 "power" => (bool) false,
                 "error_code" => 1,
-                "service" => $e->getMessage()
+                "service" => $this->describeHttpException($e)
             );
         }
 
         $health = json_decode($response->getBody()->getContents(), true);
 
+        if (!is_array($health) || !isset($health['remotelabz-worker']['isStarted'])) {
+            return array(
+                "power" => false,
+                "error_code" => 1,
+                "service" => "Invalid healthcheck response"
+            );
+        }
+
         return array(
             "power" => (bool) true,
             "error_code" => 0,
-            "service" => $health['remotelabz-worker']['isStarted']
+            "service" => (bool) $health['remotelabz-worker']['isStarted']
         );
+    }
+
+    /**
+     * Attend que le healthcheck HTTP du worker confirme que le service
+     * remotelabz-worker est démarré. Lève une exception avec la dernière
+     * erreur constatée sinon.
+     */
+    private function waitForHealthyWorker(): void
+    {
+        $lastError = 'Healthcheck did not report remotelabz-worker as started';
+
+        for ($attempt = 0; $attempt < $this->healthCheckAttempts; $attempt++) {
+            $result = $this->isStarted();
+
+            if (($result['power'] ?? false) === true && ($result['service'] ?? false) === true) {
+                return;
+            }
+
+            if (($result['power'] ?? false) === true) {
+                $lastError = 'Worker HTTP API is reachable, but remotelabz-worker is reported as stopped.';
+            } else {
+                $lastError = (string) ($result['service'] ?? $lastError);
+            }
+
+            if ($attempt < $this->healthCheckAttempts - 1 && $this->healthCheckDelayMs > 0) {
+                usleep($this->healthCheckDelayMs * 1000);
+            }
+        }
+
+        throw new Exception('Worker healthcheck still failing after restart: '.$lastError);
+    }
+
+    /**
+     * Produit un message concis pour une erreur HTTP du healthcheck au lieu
+     * d'exposer toute la page d'erreur renvoyée par le worker.
+     */
+    private function describeHttpException(Exception $e): string
+    {
+        if ($e instanceof RequestException && $e->hasResponse()) {
+            $response = $e->getResponse();
+            $message = 'HTTP '.$response->getStatusCode().' '.$response->getReasonPhrase();
+
+            $debug = $response->getHeaderLine('X-Debug-Exception');
+            if ($debug !== '') {
+                $debug = (string) preg_replace('/\s+/', ' ', trim(strip_tags(urldecode($debug))));
+                if ($debug !== '') {
+                    $message .= ': '.$debug;
+                }
+            }
+
+            return $message;
+        }
+
+        return $e->getMessage();
     }
 
     /**

@@ -280,6 +280,135 @@ class ReferenceFileManagerTest extends TestCase
         $this->assertNotNull($reference->getFrontPurgedAt());
     }
 
+    public function testDispatchWorkerCopyIncludesInitiatingUserAndCopyStartTimestamp(): void
+    {
+        $reference = new ReferenceFile(ReferenceFile::TYPE_IMAGE, 'image.qcow2', 'rev-1');
+        $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTED);
+        $source = $this->createWorker('10.0.0.1');
+        $target = $this->createWorker('10.0.0.2');
+
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->expects($this->atLeastOnce())->method('persist');
+        $entityManager->expects($this->once())->method('flush');
+
+        $referenceFileRepository = $this->createMock(ReferenceFileRepository::class);
+        $workerFileRepository = $this->createMock(WorkerFileRepository::class);
+        $workerFileRepository->method('findOneByReferenceAndWorker')
+            ->with($reference, $target)
+            ->willReturn(null);
+        $configWorkerRepository = $this->createMock(ConfigWorkerRepository::class);
+        $operatingSystemRepository = $this->createMock(OperatingSystemRepository::class);
+        $isoRepository = $this->createMock(IsoRepository::class);
+
+        $bus = $this->createMock(MessageBusInterface::class);
+        $bus->expects($this->once())
+            ->method('dispatch')
+            ->willReturnCallback(function (InstanceActionMessage $message, array $stamps) use ($source, $target) {
+                $this->assertSame(InstanceActionMessage::ACTION_COPY2WORKER_DEV, $message->getAction());
+                $content = json_decode($message->getContent(), true);
+                $this->assertSame('42', $content['user_id']);
+                $this->assertSame($target->getIPv4(), $content['Worker_Dest_IP']);
+                $this->assertSame('image.qcow2', $content['os_imagename']);
+                $this->assertCount(1, $stamps);
+                $this->assertInstanceOf(AmqpStamp::class, $stamps[0]);
+
+                return new \Symfony\Component\Messenger\Envelope($message, $stamps);
+            });
+
+        $security = $this->createMock(Security::class);
+        $security->method('getUser')->willReturn(null);
+
+        $manager = new ReferenceFileManager(
+            $entityManager,
+            $referenceFileRepository,
+            $workerFileRepository,
+            $configWorkerRepository,
+            $operatingSystemRepository,
+            $isoRepository,
+            $bus,
+            new NullLogger(),
+            $security,
+            $this->createMock(ClientInterface::class),
+            $this->imageDirectory,
+            $this->isoDirectory
+        );
+
+        $workerFile = $manager->dispatchWorkerCopy($reference, $source, $target, '42');
+
+        $this->assertSame(WorkerFile::STATUS_COPYING, $workerFile->getStatus());
+        $this->assertSame('worker:10.0.0.1', $workerFile->getSource());
+        $this->assertNotNull($workerFile->getLastVerifiedAt());
+    }
+
+    public function testMarkErrorFallsBackToSingleCopyingWorkerWhenWorkerIpMissing(): void
+    {
+        $reference = new ReferenceFile(ReferenceFile::TYPE_LXC, 'ubuntu', 'rev-1');
+        $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTING);
+        $worker = $this->createWorker('192.168.11.133');
+        $workerFile = $this->createWorkerFile($reference, $worker, WorkerFile::STATUS_COPYING, 'worker:10.0.0.1');
+        $reference->addWorkerFile($workerFile);
+
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->expects($this->once())->method('persist')->with($workerFile);
+        $entityManager->expects($this->once())->method('flush');
+
+        $referenceFileRepository = $this->createMock(ReferenceFileRepository::class);
+        $referenceFileRepository->method('findOneByTypeAndFilename')
+            ->with(ReferenceFile::TYPE_LXC, 'ubuntu')
+            ->willReturn($reference);
+        $workerFileRepository = $this->createMock(WorkerFileRepository::class);
+        $workerFileRepository->method('findByReference')
+            ->with($reference)
+            ->willReturn([$workerFile]);
+        $configWorkerRepository = $this->createMock(ConfigWorkerRepository::class);
+        $operatingSystemRepository = $this->createMock(OperatingSystemRepository::class);
+        $isoRepository = $this->createMock(IsoRepository::class);
+
+        $manager = $this->createManager(
+            $entityManager,
+            $referenceFileRepository,
+            $workerFileRepository,
+            $configWorkerRepository,
+            $operatingSystemRepository,
+            $isoRepository
+        );
+
+        $result = $manager->markError(null, null, ReferenceFile::TYPE_LXC, 'ubuntu', null, 'copy failed');
+
+        $this->assertSame($reference, $result);
+        $this->assertSame(WorkerFile::STATUS_ERROR, $workerFile->getStatus());
+        $this->assertSame('copy failed', $workerFile->getLastError());
+        $this->assertNotNull($workerFile->getLastVerifiedAt());
+    }
+
+    public function testIsCopyStaleUsesStartTimestamp(): void
+    {
+        $reference = new ReferenceFile(ReferenceFile::TYPE_IMAGE, 'image.qcow2', 'rev-1');
+        $worker = $this->createWorker('10.0.0.1');
+        $workerFile = $this->createWorkerFile($reference, $worker, WorkerFile::STATUS_COPYING);
+
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $manager = $this->createManager(
+            $entityManager,
+            $this->createMock(ReferenceFileRepository::class),
+            $this->createMock(WorkerFileRepository::class),
+            $this->createMock(ConfigWorkerRepository::class),
+            $this->createMock(OperatingSystemRepository::class),
+            $this->createMock(IsoRepository::class)
+        );
+
+        $this->assertTrue($manager->isCopyStale($workerFile));
+
+        $workerFile->setLastVerifiedAt(new \DateTime());
+        $this->assertFalse($manager->isCopyStale($workerFile));
+
+        $workerFile->setLastVerifiedAt(new \DateTime('-601 seconds'));
+        $this->assertTrue($manager->isCopyStale($workerFile));
+
+        $workerFile->setStatus(WorkerFile::STATUS_ERROR);
+        $this->assertFalse($manager->isCopyStale($workerFile));
+    }
+
     public function testDeletionPropagatedEvenIfFrontFilePurged(): void
     {
         $reference = new ReferenceFile(ReferenceFile::TYPE_ISO, 'debian.iso', 'rev-1');

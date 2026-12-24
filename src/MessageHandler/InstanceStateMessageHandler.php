@@ -283,12 +283,24 @@ class InstanceStateMessageHandler
                 $this->logger->debug("[InstanceStateMessageHandler:__invoke]::Error state received from instance uuid ". $message->getUuid());
                 
 
-                // Add user notification (works without session!)
-                $errorMessage = 'An error occurred with instance ' . $uuid;
-                if (isset($options['error_message'])) {
-                    $errorMessage .= ': ' . $options['error_message'];
+                $errorActionState = $options['state'] ?? null;
+                $isFileCopyError = in_array($errorActionState, [
+                    InstanceActionMessage::ACTION_COPY2WORKER_DEV,
+                    InstanceActionMessage::ACTION_COPYFROMFRONT,
+                ], true);
+
+                // Add user notification (works without session!). Les erreurs
+                // de copie de fichier n'ont pas d'instance associée : elles
+                // sont notifiées plus bas par notifyFileCopyError() (utilisateur
+                // initiateur ou repli administrateurs), ce qui évite l'appel
+                // générique avec une liste d'utilisateurs vide.
+                if (!$isFileCopyError) {
+                    $errorMessage = 'An error occurred with instance ' . $uuid;
+                    if (isset($options['error_message'])) {
+                        $errorMessage .= ': ' . $options['error_message'];
+                    }
+                    $this->notificationService->error($userIds, $errorMessage, $uuid, $options ?? []);
                 }
-                $this->notificationService->error($userIds, $errorMessage, $uuid, $options ?? []);
 
                 // Alert the platform contact address (CONTACT_MAIL) when a
                 // device instance fails on its worker.

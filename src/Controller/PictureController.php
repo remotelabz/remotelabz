@@ -54,12 +54,6 @@ use Doctrine\ORM\EntityManagerInterface;
 
 class PictureController extends Controller
 {
-    private $workerServer;
-
-    private $workerPort;
-
-    private $workerAddress;
-
     /** @var LoggerInterface $logger */
     private $logger;
 
@@ -76,9 +70,6 @@ class PictureController extends Controller
         PictureRepository $pictureRepository,
         EntityManagerInterface $entityManager)
     {
-        $this->workerServer = (string) getenv('WORKER_SERVER');
-        $this->workerPort = (int) getenv('WORKER_PORT');
-        $this->workerAddress = $this->workerServer . ":" . $this->workerPort;
         $this->logger = $logger;
         $this->labRepository = $labRepository;
         $this->pictureRepository = $pictureRepository;

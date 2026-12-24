@@ -281,6 +281,7 @@ class ReferenceFileManager
             $workerFile->setStatus(WorkerFile::STATUS_COPYING);
             $workerFile->setSource('front');
             $workerFile->setLastError(null);
+            $workerFile->setLastVerifiedAt(new \DateTime());
             $workerFile->incrementAttempts();
             $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTING);
             $this->entityManager->persist($workerFile);
@@ -319,6 +320,7 @@ class ReferenceFileManager
         $workerFile->setStatus(WorkerFile::STATUS_COPYING);
         $workerFile->setSource('front');
         $workerFile->setLastError(null);
+        $workerFile->setLastVerifiedAt(new \DateTime());
         $workerFile->incrementAttempts();
         $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTING);
         $reference->touchUpdatedAt();
@@ -333,12 +335,13 @@ class ReferenceFileManager
     /**
      * Dispatch d'une copie worker -> worker (utilisé uniquement par la synchro nocturne).
      */
-    public function dispatchWorkerCopy(ReferenceFile $reference, ConfigWorker $source, ConfigWorker $target): WorkerFile
+    public function dispatchWorkerCopy(ReferenceFile $reference, ConfigWorker $source, ConfigWorker $target, ?string $userId = null): WorkerFile
     {
         $workerFile = $this->ensureWorkerFile($reference, $target, 'worker:'.$source->getIPv4());
         $workerFile->setStatus(WorkerFile::STATUS_COPYING);
         $workerFile->setSource('worker:'.$source->getIPv4());
         $workerFile->setLastError(null);
+        $workerFile->setLastVerifiedAt(new \DateTime());
         $workerFile->incrementAttempts();
         $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTING);
         $reference->touchUpdatedAt();
@@ -355,6 +358,10 @@ class ReferenceFileManager
             'reference_id' => $reference->getId(),
             'revision' => $reference->getRevision(),
         ];
+        $resolvedUserId = $userId ?? $this->getCurrentUserId();
+        if (null !== $resolvedUserId && '' !== $resolvedUserId) {
+            $content['user_id'] = $resolvedUserId;
+        }
         if (null !== $reference->getSizeBytes()) {
             $content['expected_size'] = $reference->getSizeBytes();
         }
@@ -537,7 +544,25 @@ class ReferenceFileManager
         }
 
         $worker = $this->findWorkerByIp($workerIp);
-        if (null === $worker) {
+        $workerFile = null;
+        if (null !== $worker) {
+            $workerFile = $this->workerFileRepository->findOneByReferenceAndWorker($reference, $worker);
+        } else {
+            // Certains acquittements worker anciens ou incomplets n'incluent
+            // pas l'IP cible. Si une seule copie est en cours pour cette
+            // référence, on peut tout de même la passer en erreur afin que
+            // l'interface ne reste pas bloquée sur « Copy in progress ».
+            $copyingFiles = array_values(array_filter(
+                $this->workerFileRepository->findByReference($reference),
+                fn (WorkerFile $candidate) => WorkerFile::STATUS_COPYING === $candidate->getStatus()
+            ));
+            if (1 === count($copyingFiles)) {
+                $workerFile = $copyingFiles[0];
+                $worker = $workerFile->getWorker();
+            }
+        }
+
+        if (null === $worker && null === $workerFile) {
             $this->logger->warning('[ReferenceFileManager:markError]::Unknown worker', [
                 'worker_ip' => $workerIp,
                 'filename' => $filename,
@@ -546,7 +571,6 @@ class ReferenceFileManager
             return null;
         }
 
-        $workerFile = $this->workerFileRepository->findOneByReferenceAndWorker($reference, $worker);
         $wasCopying = null !== $workerFile && WorkerFile::STATUS_COPYING === $workerFile->getStatus();
         if (null === $workerFile) {
             $workerFile = $this->ensureWorkerFile($reference, $worker, $source);
@@ -566,6 +590,25 @@ class ReferenceFileManager
         $this->entityManager->flush();
 
         return $reference;
+    }
+
+    /**
+     * Indique si une copie encore marquée « copying » doit être considérée
+     * comme bloquée (aucune date de départ ou délai dépassé). Utilisé par la
+     * page d'administration lors du rafraîchissement de l'inventaire.
+     */
+    public function isCopyStale(WorkerFile $workerFile, int $staleAfterSeconds = 600): bool
+    {
+        if (WorkerFile::STATUS_COPYING !== $workerFile->getStatus()) {
+            return false;
+        }
+
+        $startedAt = $workerFile->getLastVerifiedAt();
+        if (null === $startedAt) {
+            return true;
+        }
+
+        return $startedAt->getTimestamp() < time() - max(0, $staleAfterSeconds);
     }
 
     public function markDeleted(

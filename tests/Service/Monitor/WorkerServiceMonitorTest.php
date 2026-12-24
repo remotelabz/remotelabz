@@ -64,7 +64,7 @@ class WorkerServiceMonitorTest extends TestCase
 
             public function ssh($host, $port, $username, $password, $publicKeyFile, $privateKeyFile)
             {
-                return null; // connexion « authentifiée » simulée
+                return fopen('php://memory', 'r'); // connexion « authentifiée » simulée
             }
 
             public function executeRemoteCommand($connection, $command)
@@ -81,5 +81,77 @@ class WorkerServiceMonitorTest extends TestCase
 
         // L'erreur distante est remontée via getLastError() pour le flash admin
         $this->assertStringContainsString('sudo: a password is required', $monitor->getLastError());
+    }
+
+    public function testStartSucceedsOnlyWhenHealthcheckReportsServiceStarted(): void
+    {
+        $labRepository = $this->createMock(LabInstanceRepository::class);
+        $labRepository->method('findBy')->willReturn([]);
+
+        $monitor = new class (
+            '8081',
+            '192.0.2.1',
+            '',
+            '',
+            'remotelabz-worker',
+            'unused',
+            $labRepository,
+            null,
+            '1'
+        ) extends WorkerServiceMonitor {
+            public function ssh($host, $port, $username, $password, $publicKeyFile, $privateKeyFile)
+            {
+                return fopen('php://memory', 'r');
+            }
+
+            public function executeRemoteCommand($connection, $command)
+            {
+                return true;
+            }
+
+            public function isStarted(): array
+            {
+                return ['power' => true, 'error_code' => 0, 'service' => true];
+            }
+        };
+
+        $this->assertTrue($monitor->start());
+        $this->assertSame('', $monitor->getLastError());
+    }
+
+    public function testStartFailsWhenHealthcheckRemainsUnhealthyAfterRestart(): void
+    {
+        $monitor = new class (
+            '8081',
+            '192.0.2.1',
+            '',
+            '',
+            'remotelabz-worker',
+            'unused',
+            $this->createMock(LabInstanceRepository::class),
+            null,
+            '1'
+        ) extends WorkerServiceMonitor {
+            protected $healthCheckAttempts = 1;
+            protected $healthCheckDelayMs = 0;
+
+            public function ssh($host, $port, $username, $password, $publicKeyFile, $privateKeyFile)
+            {
+                return fopen('php://memory', 'r');
+            }
+
+            public function executeRemoteCommand($connection, $command)
+            {
+                return true;
+            }
+
+            public function isStarted(): array
+            {
+                return ['power' => false, 'error_code' => 1, 'service' => 'HTTP 500 Internal Server Error'];
+            }
+        };
+
+        $this->assertFalse($monitor->start());
+        $this->assertStringContainsString('HTTP 500 Internal Server Error', $monitor->getLastError());
     }
 }

@@ -59,9 +59,15 @@
                                 {% elseif workerState.state == 'missing' %}
                                     <span class="badge text-bg-danger">Missing</span>
                                     {% if workerState.can_copy %}
-                                        <form method="post" action="{{ path('admin_reference_files_copy', {referenceId: file.reference.id, workerId: workerState.worker.id}) }}" class="mt-1">
+                                        <form method="post" action="{{ path('admin_reference_files_copy', {referenceId: file.reference.id, workerId: workerState.worker.id}) }}" class="mt-1 d-inline-flex align-items-center gap-1">
                                             <input type="hidden" name="_token" value="{{ csrf_token('reference_file_copy_' ~ file.reference.id ~ '_' ~ workerState.worker.id) }}">
                                             <button type="submit" class="btn btn-sm btn-outline-primary">Copy here</button>
+                                            {% if workerState.tracking and (workerState.tracking.lastError or workerState.tracking.status == 'error') %}
+                                                {% set copyError = workerState.tracking.lastError|default('Last copy failed') %}
+                                                <span class="text-danger" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ copyError }}" aria-label="{{ copyError }}">
+                                                    <i class="fas fa-exclamation-triangle"></i>
+                                                </span>
+                                            {% endif %}
                                         </form>
                                     {% endif %}
                                 {% elseif workerState.state == 'disabled' %}
@@ -78,7 +84,9 @@
                                     {% if workerState.tracking and workerState.tracking.status == 'copying' %}
                                         <br><small class="text-primary">Copy in progress</small>
                                     {% elseif workerState.tracking and workerState.tracking.status == 'error' %}
-                                        <br><small class="text-danger">{{ workerState.tracking.lastError|default('Last copy failed') }}</small>
+                                        {% if not workerState.can_copy %}
+                                            <br><small class="text-danger">{{ workerState.tracking.lastError|default('Last copy failed') }}</small>
+                                        {% endif %}
                                     {% endif %}
                                 {% endif %}
                             </td>

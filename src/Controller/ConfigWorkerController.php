@@ -154,78 +154,77 @@ class ConfigWorkerController extends Controller
 	#[Put('/api/config/worker/{id<\d+>}', name: 'api_update_worker')]
 	#[IsGranted("ROLE_ADMINISTRATOR", message: "Access denied.")]
     public function updateAction(Request $request, int $id) {
-        $error=false;
-        $workerIP ="";
         $entityManager = $this->entityManager;
         $workerPort = $this->getParameter('app.worker_port');
         $data = json_decode($request->getContent(), true);
 
-        $worker = $this->configWorkerRepository->find(["id" => $id]);
-        
-        $workers = $this->configWorkerRepository->findAll();
-        $i=0;
-        while ($i<count($workers) && $workers[$i]->getAvailable()==0) {
-            $this->logger->debug("[ConfigWorkerController:updateAction]::Value of i ". $i);
-            $i++;
+        if (!is_array($data)) {
+            return $this->json(['message' => 'Invalid request payload.'], 400);
         }
-        
-        if ($i>=count($workers)) // No activ worker when I activate this worker $id
-            $first_available_worker=$worker;
-        else // At least one activ worker found
-            $first_available_worker=$workers[$i];
-            
-        $first_available_workerIP=$first_available_worker->getIPv4();
-        if (isset($data['IPv4'])) {
-            $worker->setIPv4($data['IPv4']);
+
+        $worker = $this->configWorkerRepository->find($id);
+        if (!$worker) {
+            return $this->json(['message' => 'Worker not found.'], 404);
         }
-        else
-            if (isset($data['available'])) {
-                $workerIP=$worker->getIPv4();
-                if ($this->checkWorkerAvailable($workerIP,$workerPort)) {
-                    $worker->setAvailable($data['available']);
-                    $workerIP=$worker->getIPv4();
-                    $entityManager->persist($worker);
-                    $available=($worker->getAvailable()==1)?"Available":"Disable";
-                    $this->logger->info("State of worker ".$workerIP. " has been updated (".$available.").");    
-                    //$this->addFlash('success', 'Worker has been enabled');
-
-                    if ($data['available'] === 1) {
-                        // La synchronisation worker -> worker est strictement
-                        // nocturne (service remotelabz-files-sync.service) :
-                        // on ne déclenche AUCUNE copie immédiate à
-                        // l'activation d'un worker. On se contente de préparer
-                        // le suivi worker_file pour que le job nocturne
-                        // retrouve les fichiers manquants lors du prochain
-                        // passage (inventaire /os).
-                        try {
-                            $this->referenceFileManager->prepareWorkerForNightlySync($worker);
-                        } catch (\Throwable $e) {
-                            $this->logger->error('[ConfigWorkerController:updateAction]::Could not prepare worker '.$workerIP.' for nightly sync: '.$e->getMessage());
-                        }
-                        $this->logger->info("[ConfigWorkerController:updateAction]::Worker ".$workerIP." enabled; missing reference files will be synced by the nightly files sync service");
-                    }
-                    else {
-                        $this->logger->info("One of the worker ".$workerIP." or ".$first_available_workerIP." is not online. Perhaps it's power off");
-                        $this->addFlash("danger", "This worker seems not to be online");
-                    }
-                }
-            }
-            else {
-                $this->logger->info("Worker ". $workerIP. " is offline");
-                $worker->setAvailable(0);
-                $error=true;
-            }
-
-        $entityManager = $this->entityManager;
-        $entityManager->flush();
 
         if (isset($data['IPv4'])) {
+            $workerIP = $data['IPv4'];
+            $worker->setIPv4($workerIP);
+            $entityManager->persist($worker);
+            $entityManager->flush();
+
             $this->bindQueue($workerIP, $worker->getQueueName());
-        }
-        if (!$error)
+
             return $this->json($worker, 200, [], ['api_get_worker_config']);
-        else 
-            return $this->json($worker, 400, [], ['api_get_worker_config']);       
+        }
+
+        if (array_key_exists('available', $data)) {
+            $workerIP = $worker->getIPv4();
+            $available = filter_var($data['available'], FILTER_VALIDATE_BOOLEAN);
+
+            if ($available) {
+                if (!$this->checkWorkerAvailable($workerIP, $workerPort)) {
+                    $this->logger->warning("[ConfigWorkerController:updateAction]::Worker ".$workerIP." cannot be enabled because it is unreachable");
+
+                    return $this->json([
+                        'message' => 'Worker '.$workerIP.' is unreachable: cannot enable it.',
+                    ], 400);
+                }
+
+                $worker->setAvailable(true);
+                $entityManager->persist($worker);
+                $entityManager->flush();
+                $this->logger->info("State of worker ".$workerIP. " has been updated (Available).");
+
+                // La synchronisation worker -> worker est strictement
+                // nocturne (service remotelabz-files-sync.service) :
+                // on ne déclenche AUCUNE copie immédiate à
+                // l'activation d'un worker. On se contente de préparer
+                // le suivi worker_file pour que le job nocturne
+                // retrouve les fichiers manquants lors du prochain
+                // passage (inventaire /os).
+                try {
+                    $this->referenceFileManager->prepareWorkerForNightlySync($worker);
+                } catch (\Throwable $e) {
+                    $this->logger->error('[ConfigWorkerController:updateAction]::Could not prepare worker '.$workerIP.' for nightly sync: '.$e->getMessage());
+                }
+                $this->logger->info("[ConfigWorkerController:updateAction]::Worker ".$workerIP." enabled; missing reference files will be synced by the nightly files sync service");
+
+                return $this->json($worker, 200, [], ['api_get_worker_config']);
+            }
+
+            // Désactiver un worker doit rester possible même si son API HTTP
+            // est injoignable : c'est justement le cas où un administrateur
+            // doit pouvoir le sortir de la rotation.
+            $worker->setAvailable(false);
+            $entityManager->persist($worker);
+            $entityManager->flush();
+            $this->logger->info("State of worker ".$workerIP. " has been updated (Disable).");
+
+            return $this->json($worker, 200, [], ['api_get_worker_config']);
+        }
+
+        return $this->json(['message' => 'No supported field to update.'], 400);
     }
 
     
@@ -383,7 +382,7 @@ class ConfigWorkerController extends Controller
     }
 
     private function checkWorkerAvailable(string $workerIP, $workerPort) {
-        $client = new Client();
+        $client = new Client(['timeout' => 5]);
         $url = "http://".$workerIP.":".$workerPort."/os";
 
         try {

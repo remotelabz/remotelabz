@@ -25,7 +25,6 @@ parameters:
     github_repository: 'https://github.com/remotelabz/remotelabz'
     git_version_cache_expiry: 1 # 20h de cache
 
-    app.worker_server: '%env(resolve:WORKER_SERVER)%'
     app.worker_port: '%env(resolve:WORKER_PORT)%'
 
     #app.websocket_proxy_port: '%env(resolve:WEBSOCKET_PROXY_PORT)%'
@@ -269,7 +268,6 @@ services:
     
     App\Service\Instance\InstanceManager:
         arguments:
-            $workerServer: '%app.worker_server%'
             $workerPort: '%app.worker_port%'
             $rootDirectory: '%kernel.project_dir%'
             $singleServer: '%app.general.single_srv%'
@@ -293,7 +291,6 @@ services:
 
     App\Service\Worker\WorkerManager:
         arguments:
-            $workerServer: '%app.worker_server%'
             $workerPort: '%app.worker_port%'
             $publicAddress: '%app.general.public_address%'
             $systemdUnitClassifier: '@systemd_unit_classifier_worker'
@@ -342,7 +339,6 @@ services:
 
     App\Service\Proxy\ProxyManager:
         arguments:
-            $workerServer: '%app.worker_server%'
             $remotelabzProxyServer: '%app.services.proxy.server%'
             $remotelabzProxyServerAPI: '%app.services.proxy.server.api%'
             $remotelabzProxyPort: '%app.services.proxy.port%'
@@ -407,7 +403,6 @@ services:
         arguments:
             $remotelabzProxyApiPort: '%app.services.proxy.port.api%'
             $remotelabzProxyServerAPI: '%app.services.proxy.server.api%'
-            $workerServer: '%app.worker_server%'
             $workerPort: '%app.worker_port%'
             $sshPublicKey: '%app.ssh.worker.publickey%'
             $sshPrivateKey: '%app.ssh.worker.privatekey%'

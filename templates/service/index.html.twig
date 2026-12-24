@@ -200,6 +200,9 @@
                                         <span class="badge text-bg-secondary">{{ 'Disabled'|trans }}</span>
                                 {% endif %}<br/>
                                 <i class="fa fa-info-circle text-info"></i> {{ 'Start all labs'|trans }}
+                                {% if workerErrors[key] is defined %}
+                                    <br/><small class="text-danger">{{ workerErrors[key]|length > 200 ? workerErrors[key]|slice(0, 200) ~ '…' : workerErrors[key] }}</small>
+                                {% endif %}
                                 </span>              
                             
                                 <div class="float-right">

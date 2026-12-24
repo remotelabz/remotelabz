@@ -95,12 +95,6 @@ use Doctrine\Common\Collections\Order;
 
 class LabController extends Controller
 {
-    private $workerServer;
-
-    private $workerPort;
-
-    private $workerAddress;
-
     /** @var LoggerInterface $logger */
     private $logger;
 
@@ -151,9 +145,6 @@ class LabController extends Controller
     {
         $this->chatService = $chatService;
         $this->labInternetManager = $labInternetManager;
-        $this->workerServer = (string) getenv('WORKER_SERVER');
-        $this->workerPort = (int) getenv('WORKER_PORT');
-        $this->workerAddress = $this->workerServer . ":" . $this->workerPort;
         $this->logger = $logger;
         $this->labRepository = $labRepository;
         $this->deviceRepository = $deviceRepository;

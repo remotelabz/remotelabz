@@ -42,7 +42,6 @@ use Doctrine\ORM\EntityManagerInterface;
 class ServiceController extends Controller
 {
     protected $workerPort;
-    protected $workerServer;
     private $logger;
     protected $workerManager;
     private $labInstanceRepository;
@@ -71,7 +70,6 @@ class ServiceController extends Controller
 
     public function __construct(
         string $workerPort,
-        string $workerServer,
         string $sshPublicKey,
         string $sshPrivateKey,
         string $sshUser,
@@ -94,7 +92,6 @@ class ServiceController extends Controller
         RouteManagerService $routeManager
     ) {
         $this->workerPort = $workerPort;
-        $this->workerServer = $workerServer;
         $this->sshPublicKey = $sshPublicKey;
         $this->sshPrivateKey = $sshPrivateKey;
         $this->sshUser = $sshUser;
@@ -159,6 +156,7 @@ class ServiceController extends Controller
     public function index()
     {
         $serviceStatus = [];
+        $workerErrors = [];
 
         foreach ($this->getRegistredServices() as $registeredService => $type) {
             //$this->logger->debug("Type of service: ".$registeredService);
@@ -217,10 +215,14 @@ class ServiceController extends Controller
                     $this->logger->info("Health of worker: ".$worker->getIPv4()." Result: ",$service_result);
                     if ($service_result["power"] === true) {// The worker is power on so, the service (value) can be up or down
                         $serviceStatus[$service::getServiceName()][$service->getServiceSubName()] = $service_result["service"];
+                        if ($service_result["service"] !== true) {
+                            $workerErrors[$worker->getIPv4()] = 'Worker HTTP API is reachable, but remotelabz-worker is reported as stopped.';
+                        }
                     }
                     else { // Healthcheck unreachable: the worker service is down, not the worker itself
                         // Keep the worker available so the Start button and SSH check remain usable.
                         $serviceStatus[$service::getServiceName()][$service->getServiceSubName()] = false;
+                        $workerErrors[$worker->getIPv4()] = (string) ($service_result["service"] ?? 'Worker healthcheck unavailable');
                     }
                 }
             }
@@ -259,6 +261,7 @@ class ServiceController extends Controller
         return $this->render('service/index.html.twig', [
             'serviceName' => $service::getServiceName(),
             'serviceStatus' => $serviceStatus,
+            'workerErrors' => $workerErrors,
         ]); 
     }
 

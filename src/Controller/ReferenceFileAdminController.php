@@ -176,7 +176,12 @@ class ReferenceFileAdminController extends AbstractController
                 $this->referenceFileManager->dispatchFrontCopy($reference, $target, $this->referenceFileManager->getCurrentUserId());
             } else {
                 $this->referenceFileManager->markPresentInInventory($reference, $source);
-                $this->referenceFileManager->dispatchWorkerCopy($reference, $source, $target);
+                $this->referenceFileManager->dispatchWorkerCopy(
+                    $reference,
+                    $source,
+                    $target,
+                    $this->referenceFileManager->getCurrentUserId()
+                );
             }
         } catch (\Throwable $exception) {
             $this->referenceFileManager->markError(
@@ -245,6 +250,29 @@ class ReferenceFileAdminController extends AbstractController
                 $sourceAvailable = true;
             } else {
                 $state = 'missing';
+            }
+
+            // Si l'inventaire live indique toujours le fichier absent alors
+            // qu'une copie est restée bloquée en « copying » (acquittement
+            // d'erreur perdu ou incomplet), on la passe en erreur pour rendre
+            // le bouton « Copy here » de nouveau disponible.
+            if (
+                'missing' === $state
+                && null !== $reference
+                && null !== $workerFile
+                && WorkerFile::STATUS_COPYING === $workerFile->getStatus()
+                && $this->referenceFileManager->isCopyStale($workerFile)
+            ) {
+                $this->referenceFileManager->markError(
+                    $reference->getId(),
+                    $reference->getRevision(),
+                    $reference->getFileType(),
+                    $reference->getFilename(),
+                    $worker->getIPv4(),
+                    'Copy did not complete: file is still missing on the worker after inventory refresh. You can retry.',
+                    $workerFile->getSource()
+                );
+                $workerFile = $reference->getWorkerFileForWorker($worker);
             }
 
             $workerStates[] = [
