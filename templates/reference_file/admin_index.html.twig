@@ -1,6 +1,11 @@
 {% extends 'dashboard.base.html.twig' %}
 
-{% block header %}
+{% block breadcrumbs %}
+    {%- set breadcrumbs = breadcrumbs|merge({ 'OS and ISO sync': path('admin_reference_files_index') }) -%}
+    {{ parent() }}
+{% endblock %}
+
+{% block sidebar %}
     {% set category = 'reference_files' %}
     {{ parent() }}
 {% endblock %}
