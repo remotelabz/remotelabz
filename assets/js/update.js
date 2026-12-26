@@ -9,6 +9,7 @@
     var checkToken = config.dataset.checkToken;
     var updateModal = new bootstrap.Modal(document.getElementById('updateConfirmModal'));
     var sawRunning = false; // a-t-on observé au moins un état « running » ?
+    var lastCheckedAt = null;
 
     function stateBadge(state) {
         var map = {
@@ -96,6 +97,7 @@
     fetch(statusUrl, { headers: { 'Accept': 'application/json' } })
         .then(function (r) { return r.json(); })
         .then(function (data) {
+            lastCheckedAt = data.checked_at ?? null;
             setFrontState(data.front.front);
             for (var ip in data.front.workers) {
                 setWorkerState(ip, data.front.workers[ip].status.state, data.front.workers[ip].log_tail);
@@ -111,6 +113,7 @@
         fetch(statusUrl, { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
             .then(function (data) {
+                lastCheckedAt = data.checked_at ?? lastCheckedAt;
                 setFrontState(data.front.front);
                 for (var ip in data.front.workers) {
                     setWorkerState(ip, data.front.workers[ip].status.state, data.front.workers[ip].log_tail);
@@ -138,6 +141,45 @@
                     setTimeout(check, 5000);
                 }
             });
+    }
+
+    function pollCheckResult(previousCheckedAt, attempts) {
+        fetch(statusUrl, { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (data.checked_at && data.checked_at !== previousCheckedAt) {
+                    window.location.reload();
+                    return;
+                }
+                if (attempts >= 15) {
+                    window.location.reload();
+                    return;
+                }
+                setTimeout(function () { pollCheckResult(previousCheckedAt, attempts + 1); }, 1000);
+            })
+            .catch(function () {
+                setTimeout(function () { pollCheckResult(previousCheckedAt, attempts + 1); }, 1000);
+            });
+    }
+
+    var checkBtn = document.getElementById('btn-check-update');
+    if (checkBtn) {
+        checkBtn.addEventListener('click', function () {
+            var originalHtml = checkBtn.innerHTML;
+            var previousCheckedAt = lastCheckedAt;
+            checkBtn.disabled = true;
+            checkBtn.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Checking…';
+            fetch(checkUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: '_token=' + encodeURIComponent(checkToken)
+            })
+                .then(function () { pollCheckResult(previousCheckedAt, 0); })
+                .catch(function () {
+                    checkBtn.disabled = false;
+                    checkBtn.innerHTML = originalHtml;
+                });
+        });
     }
 
     document.querySelectorAll('button[data-target]').forEach(function (btn) {

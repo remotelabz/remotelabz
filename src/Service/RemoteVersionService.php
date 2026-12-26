@@ -3,9 +3,8 @@
 namespace App\Service;
 
 use App\Repository\ConfigWorkerRepository;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
-use Symfony\Contracts\Cache\CacheInterface;
-use Symfony\Contracts\Cache\ItemInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -48,7 +47,7 @@ class RemoteVersionService
 
     public function __construct(
         HttpClientInterface $httpClient,
-        CacheInterface $cache,
+        CacheItemPoolInterface $cache,
         LoggerInterface $logger,
         GitVersionService $gitVersionService,
         string $projectDir,
@@ -84,9 +83,16 @@ class RemoteVersionService
      */
     public function getCachedStatus(): ?array
     {
-        $status = $this->cache->get(self::CACHE_KEY, function () {
+        // Attention : CacheInterface::get() avec un callback renvoyant null
+        // enregistre null comme entrée de cache valide (et la rend ensuite
+        // définitivement « hit »). On passe donc par l'API PSR-6 (getItem /
+        // isHit) pour ne jamais écrire null dans le pool.
+        $item = $this->cache->getItem(self::CACHE_KEY);
+        if (!$item->isHit()) {
             return null;
-        });
+        }
+
+        $status = $item->get();
 
         return is_array($status) ? $status : null;
     }
@@ -119,11 +125,10 @@ class RemoteVersionService
         ];
 
         $ttl = $error !== null ? self::ERROR_TTL : self::CACHE_TTL;
-        $this->cache->delete(self::CACHE_KEY);
-        $this->cache->get(self::CACHE_KEY, function (ItemInterface $item) use ($status, $ttl) {
-            $item->expiresAfter($ttl);
-            return $status;
-        });
+        $item = $this->cache->getItem(self::CACHE_KEY);
+        $item->set($status);
+        $item->expiresAfter($ttl);
+        $this->cache->save($item);
 
         $this->logger->info('[RemoteVersionService:checkUpdateStatus]::Check completed', [
             'update_available' => $updateAvailable,
