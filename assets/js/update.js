@@ -67,9 +67,14 @@
             badgeEl.className = 'badge ' + badge[0];
             badgeEl.textContent = badge[1];
         }
+        var logRow = document.getElementById('worker-log-row-' + ip);
+        var logEl = document.getElementById('worker-log-' + ip);
+        if (!logRow || !logEl) return;
         if (logTail && state !== 'idle') {
-            document.getElementById('worker-log').textContent = '[' + ip + '] ' + logTail;
-            document.getElementById('worker-log-box').style.display = '';
+            logEl.textContent = logTail;
+            logRow.style.display = '';
+        } else {
+            logRow.style.display = 'none';
         }
     }
 

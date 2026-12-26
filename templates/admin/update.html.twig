@@ -136,6 +136,13 @@
                         </button>
                     </td>
                 </tr>
+                <tr id="worker-log-row-{{ ip }}" style="display: none;">
+                    <td colspan="5" class="p-0">
+                        <div class="bg-dark p-3">
+                            <pre class="mb-0 text-light small" id="worker-log-{{ ip }}"></pre>
+                        </div>
+                    </td>
+                </tr>
             {% else %}
                 <tr>
                     <td colspan="5" class="text-center text-muted">No worker configured.</td>
@@ -143,9 +150,6 @@
             {% endfor %}
             </tbody>
         </table>
-        <div class="card-footer bg-dark" style="display: none;" id="worker-log-box">
-            <pre class="mb-0 text-light small" id="worker-log"></pre>
-        </div>
     </div>
 </div>
 
