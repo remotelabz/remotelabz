@@ -172,6 +172,10 @@
     </div>
 </div>
 
+{% endblock %}
+
+{% block javascripts %}
+{{ parent() }}
 <script>
 (function () {
     var statusUrl = {{ path('admin_update_status')|json_encode|raw }};
