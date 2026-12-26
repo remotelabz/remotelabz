@@ -3,16 +3,17 @@
 namespace App\Service;
 
 use App\Repository\ConfigWorkerRepository;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Process\Process;
-use Symfony\Contracts\Cache\CacheInterface;
 
 /**
  * Déclenche les mises à jour (front + workers) et agrège leur statut pour la
  * page Update.
  *
- *  - Front : sudo -n /opt/remotelabz/bin/remotelabz-update.sh en arrière-plan,
- *    statut local var/update-status.json.
+ *  - Front : sudo -n /bin/systemctl start --no-block remotelabz-update.service
+ *    (le service systemd exécute bin/remotelabz-update.sh hors du sandbox
+ *    d'Apache), statut local var/update-status.json.
  *  - Workers : sudo -n …/remotelabz-worker-update.sh en arrière-plan via SSH,
  *    statut lu sur le worker (var/update-status.json) lors du polling.
  *
@@ -28,7 +29,7 @@ class UpdateRunner
     private $logger;
     private $cache;
     private $projectDir;
-    private $frontUpdateScript;
+    private $frontUpdateService;
     private $configWorkerRepository;
     private $remoteVersionService;
     private $sshUser;
@@ -40,9 +41,9 @@ class UpdateRunner
 
     public function __construct(
         LoggerInterface $logger,
-        CacheInterface $cache,
+        CacheItemPoolInterface $cache,
         string $projectDir,
-        string $frontUpdateScript,
+        string $frontUpdateService,
         ConfigWorkerRepository $configWorkerRepository,
         RemoteVersionService $remoteVersionService,
         string $sshUser,
@@ -55,7 +56,7 @@ class UpdateRunner
         $this->logger = $logger;
         $this->cache = $cache;
         $this->projectDir = $projectDir;
-        $this->frontUpdateScript = $frontUpdateScript;
+        $this->frontUpdateService = $frontUpdateService;
         $this->configWorkerRepository = $configWorkerRepository;
         $this->remoteVersionService = $remoteVersionService;
         $this->sshUser = $sshUser;
@@ -114,7 +115,7 @@ class UpdateRunner
 
         // Pré-vérification sudo (sans exécuter) : message explicite si la
         // règle REMOTELABZ_UPDATE n'est pas installée sur le front.
-        $probe = new Process(['sudo', '-n', '-l', '/bin/bash', $this->frontUpdateScript]);
+        $probe = new Process(['sudo', '-n', '-l', '/bin/systemctl', 'start', '--no-block', $this->frontUpdateService]);
         $probe->setTimeout(5);
         $probe->run();
         if (!$probe->isSuccessful()) {
@@ -125,22 +126,22 @@ class UpdateRunner
 
         // Écriture du statut « running » par le script lui-même ; on marque
         // simplement le verrou local pour refuser un second clic pendant que
-        // le script démarre (quelques secondes).
+        // le service démarre (quelques secondes).
         $this->writeLocalStatus('front', ['state' => 'running', 'started_at' => date('c')]);
 
-        $script = escapeshellarg($this->frontUpdateScript);
-        $cmd = $this->timestampedLogCommand('sudo -n /bin/bash ' . $script, $this->frontLog());
-
-        $process = new Process(['/bin/bash', '-c', $cmd]);
+        // Le service systemd exécute le script hors du sandbox d'Apache
+        // (ProtectSystem=full / ProtectHome=read-only rendraient /etc et /root
+        // en lecture seule). Le script journalise lui-même sa sortie horodatée.
+        $process = new Process(['sudo', '-n', '/bin/systemctl', 'start', '--no-block', $this->frontUpdateService]);
         $process->setTimeout(10);
         $process->run();
 
         if (!$process->isSuccessful()) {
             $this->writeLocalStatus('front', ['state' => 'error', 'started_at' => date('c'), 'finished_at' => date('c'), 'exit_code' => -1]);
-            return ['ok' => false, 'message' => 'Unable to launch the front update process.'];
+            return ['ok' => false, 'message' => 'Unable to launch the front update service: ' . trim($process->getErrorOutput())];
         }
 
-        $this->logger->info('[UpdateRunner:startFrontUpdate]::Front update launched');
+        $this->logger->info('[UpdateRunner:startFrontUpdate]::Front update service launched');
 
         return ['ok' => true, 'message' => 'Front update launched.'];
     }
@@ -227,12 +228,22 @@ class UpdateRunner
      */
     public function probeWorkerStatus(string $ip): ?array
     {
-        return $this->cache->get('worker_update_status_' . $ip, function () use ($ip) {
-            $connection = $this->connectWorker($ip);
-            if ($connection === false) {
+        $item = $this->cache->getItem('worker_update_status_' . $ip);
+        if ($item->isHit()) {
+            $cached = $item->get();
+            if (is_array($cached)) {
+                return $cached;
+            }
+            // false = worker injoignable mis en cache ; toute autre valeur
+            // (null d'une ancienne entrée) est ignorée et recalculée.
+            if ($cached === false) {
                 return null;
             }
+        }
 
+        $result = null;
+        $connection = $this->connectWorker($ip);
+        if ($connection !== false) {
             try {
                 $dir = escapeshellarg($this->sshWorkerDirectory);
                 $command = sprintf(
@@ -258,8 +269,14 @@ class UpdateRunner
                 $status = ['worker' => ['state' => 'idle']];
             }
 
-            return ['status' => $status['worker'], 'log_tail' => $logTail];
-        }, [], ['lifetime' => self::WORKER_STATUS_CACHE_TTL]);
+            $result = ['status' => $status['worker'], 'log_tail' => $logTail];
+        }
+
+        $item->set($result ?? false);
+        $item->expiresAfter(self::WORKER_STATUS_CACHE_TTL);
+        $this->cache->save($item);
+
+        return $result;
     }
 
     private function readLocalStatus(): array

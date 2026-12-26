@@ -1,9 +1,13 @@
 Cmnd_Alias REMOTELABZ_CMDS = /bin/systemctl start git-version-update.service, /bin/systemctl status git-version-update.service
 # Lancement de la mise a jour du front depuis l'interface (page Update).
+# Le script tourne dans un service systemd dedie (remotelabz-update.service)
+# et non directement sous Apache : l'unite Apache applique ProtectSystem=full
+# et ProtectHome=read-only, ce qui rend /etc et /root en lecture seule dans
+# les processus qu'elle lance (sudoers, gitconfig, liens systemd, openvpn...).
 # La premiere installation de cette regle se fait manuellement (visudo -c -f
 # puis copie), les mises a jour suivantes sont resynchronisees par
 # bin/remotelabz-update.sh.
-Cmnd_Alias REMOTELABZ_UPDATE = /bin/bash /opt/remotelabz/bin/remotelabz-update.sh
+Cmnd_Alias REMOTELABZ_UPDATE = /bin/systemctl start remotelabz-update.service, /bin/systemctl start --no-block remotelabz-update.service
 Cmnd_Alias REMOTELABZ_SERVICE = /bin/systemctl start remotelabz-proxy,/bin/systemctl start remotelabz-proxy.service, /bin/systemctl stop remotelabz-proxy.service, /bin/systemctl stop remotelabz-proxy, /bin/systemctl status remotelabz-proxy.service, /bin/systemctl start remotelabz-route-monitor.service, /bin/systemctl stop remotelabz-route-monitor.service, /bin/systemctl status remotelabz-route-monitor.service, /bin/systemctl start remotelabz.service, /bin/systemctl start remotelabz, /bin/systemctl stop remotelabz, /bin/systemctl stop remotelabz.service, /bin/systemctl status remotelabz.service
 Cmnd_Alias REMOTELABZ_SYSTEMD_START = \
     /bin/systemctl start remotelabz-clean-notification.service, \

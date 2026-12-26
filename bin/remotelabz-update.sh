@@ -9,6 +9,11 @@ cd /opt/remotelabz
 # interactive ("Continue as root/super user [yes]?") puis desactive les plugins.
 export COMPOSER_ALLOW_SUPERUSER=1
 export COMPOSER_NO_INTERACTION=1
+# Le service systemd ne definit pas HOME par defaut : git --global (safe
+# directory) et composer en ont besoin.
+if [ -z "${HOME:-}" ]; then
+    export HOME=/root
+fi
 
 # ---------------------------------------------------------------------------
 # Statut de la mise a jour, consulte par la page Update du front
@@ -16,6 +21,30 @@ export COMPOSER_NO_INTERACTION=1
 # ---------------------------------------------------------------------------
 UPDATE_STATUS_FILE="/opt/remotelabz/var/update-status.json"
 UPDATE_LOG_FILE="/opt/remotelabz/var/log/update-front.log"
+
+# Toute la sortie du script (interface Update via le service systemd ou CLI) est
+# prefixee par un horodatage et ajoutee au fichier de log. On re-execute le
+# script dans un pipeline (variable sentinelle pour eviter la recursion) afin
+# que le processus parent attende le logger et propage le code de retour.
+if [ "${REMOTELABZ_UPDATE_LOGGING:-}" != "1" ]; then
+    export REMOTELABZ_UPDATE_LOGGING=1
+    mkdir -p "$(dirname "$UPDATE_LOG_FILE")"
+    /bin/bash "$0" "$@" 2>&1 | while IFS= read -r line; do
+        printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$line"
+    done | tee -a "$UPDATE_LOG_FILE"
+    exit "${PIPESTATUS[0]}"
+fi
+
+set -e
+
+add_safe_directory() {
+    local dir existing
+    dir=$(realpath "$1" 2>/dev/null || printf '%s' "$1")
+    existing=$(git config --global --get-all safe.directory 2>/dev/null || true)
+    if ! printf '%s\n' "$existing" | grep -qxF "$dir"; then
+        git config --global --add safe.directory "$dir"
+    fi
+}
 
 write_update_status() {
     local state="$1"
@@ -40,8 +69,21 @@ write_update_status() {
     ' "$UPDATE_STATUS_FILE" "$state" "$exit_code" 2>/dev/null || true
 }
 
+restore_local_files() {
+    if [ -f "$HOME/messenger.yaml" ]; then
+        mv "$HOME/messenger.yaml" /opt/remotelabz/config/packages/messenger.yaml || true
+    fi
+    if [ -f "$HOME/web_profiler.yaml" ]; then
+        mv "$HOME/web_profiler.yaml" /opt/remotelabz/config/packages/dev/web_profiler.yaml || true
+    fi
+    if [ -f "$HOME/yarn.lock" ]; then
+        mv "$HOME/yarn.lock" /opt/remotelabz/yarn.lock || true
+    fi
+}
+
 on_exit() {
     local code=$?
+    restore_local_files
     if [ "$code" -eq 0 ]; then
         write_update_status "done" 0
     else
@@ -58,17 +100,18 @@ mv /opt/remotelabz/config/packages/dev/web_profiler.yaml ~/
 git restore /opt/remotelabz/config/packages/dev/web_profiler.yaml
 mv /opt/remotelabz/yarn.lock ~/
 git restore /opt/remotelabz/yarn.lock
-git fetch
 WORK_DIR=$(pwd)
+add_safe_directory "$WORK_DIR"
+git fetch
 if [ ! -d "lib/network-bundle" ]; then
     echo "Clonage de network-bundle"
     git clone https://github.com/remotelabz/network-bundle "$WORK_DIR/lib/network-bundle"
+    add_safe_directory "$WORK_DIR/lib/network-bundle"
     git -C "$WORK_DIR/lib/network-bundle" fetch --tags
     git -C "$WORK_DIR/lib/network-bundle" checkout 1.0.4
-    git config --global --add safe.directory "$WORK_DIR/lib/network-bundle"
 else
     echo "lib/network-bundle existe déjà, mise à jour."
-    git config --global --add safe.directory "$WORK_DIR/lib/network-bundle"
+    add_safe_directory "$WORK_DIR/lib/network-bundle"
     git -C "$WORK_DIR/lib/network-bundle" fetch --tags
     git -C "$WORK_DIR/lib/network-bundle" checkout 1.0.4
 fi
@@ -77,12 +120,12 @@ fi
 if [ ! -d "lib/remotelabz-message-bundle" ]; then
     echo "Clonage de remotelabz-message-bundle"
     git clone https://github.com/remotelabz/remotelabz-message-bundle "$WORK_DIR/lib/remotelabz-message-bundle"
+    add_safe_directory "$WORK_DIR/lib/remotelabz-message-bundle"
     git -C "$WORK_DIR/lib/remotelabz-message-bundle" fetch --tags
     git -C "$WORK_DIR/lib/remotelabz-message-bundle" checkout 1.0.10
-    git config --global --add safe.directory "$WORK_DIR/lib/remotelabz-message-bundle"
 else
     echo "lib/remotelabz-message-bundle existe déjà, mise à jour."
-    git config --global --add safe.directory "$WORK_DIR/lib/remotelabz-message-bundle"
+    add_safe_directory "$WORK_DIR/lib/remotelabz-message-bundle"
     git -C "$WORK_DIR/lib/remotelabz-message-bundle" fetch --tags
     git -C "$WORK_DIR/lib/remotelabz-message-bundle" checkout 1.0.10
 fi

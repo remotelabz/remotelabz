@@ -1,0 +1,20 @@
+[Unit]
+Description=RemoteLabz front update service
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+# Le script a besoin des droits root et d'un espace de noms non restreint
+# (ecriture dans /etc/sudoers.d, /etc/systemd/system, /etc/openvpn, /root).
+Type=oneshot
+WorkingDirectory=/opt/remotelabz
+# Un service systemd ne definit pas HOME par defaut : git --global et composer
+# en ont besoin (gitconfig / cache).
+Environment=HOME=/root
+ExecStart=/bin/bash /opt/remotelabz/bin/remotelabz-update.sh
+TimeoutStartSec=1h
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

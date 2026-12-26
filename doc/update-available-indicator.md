@@ -10,8 +10,13 @@
 > sont lancés via `sudo -n`. Ajouter donc la règle sudoers correspondante
 > (déjà présente dans les fichiers source du repo, à resynchroniser) :
 > - front : `/etc/sudoers.d/remotelabz` doit contenir
->   `REMOTELABZ_UPDATE = /bin/bash /opt/remotelabz/bin/remotelabz-update.sh`
->   (copier `config/sudo/remotelabz` après `visudo -c -f`) ;
+>   `REMOTELABZ_UPDATE = /bin/systemctl start remotelabz-update.service, /bin/systemctl start --no-block remotelabz-update.service`
+>   (copier `config/sudo/remotelabz` après `visudo -c -f`), et l'unité
+>   `bin/systemd/remotelabz-update.service` doit être liée dans
+>   `/etc/systemd/system/` avec `systemctl daemon-reload`. Le script tourne dans
+>   ce service systemd car Apache applique `ProtectSystem=full` et
+>   `ProtectHome=read-only`, ce qui rendrait `/etc` et `/root` en lecture seule
+>   dans le processus d'update (sudoers, gitconfig, liens systemd, openvpn…) ;
 > - worker : `/etc/sudoers.d/remotelabz-front` doit contenir
 >   `REMOTELABZ_UPDATE = /bin/bash /opt/remotelabz-worker/bin/remotelabz-worker-update.sh`
 >   (copier `remotelabz-worker/config/sudo/remotelabz-front`).
@@ -270,10 +275,11 @@ déjà présente dans `security.yaml` protège la page.
 
 **Exécution des mises à jour** (longues : composer, yarn, migrations, restart) :
 
-- **Front** : le controller lance `bin/remotelabz-update.sh` en **arrière-plan** via
-  `systemd-run --unit=remotelabz-update` (ou `nohup … &`) avec redirection de la sortie
-  dans `var/log/update-front.log`. Le process tourne sous l'utilisateur `remotelabz`
-  avec les droits sudo existants (`config/sudo/remotelabz`).
+- **Front** : le controller lance `sudo -n /bin/systemctl start --no-block
+  remotelabz-update.service` ; l'unité `remotelabz-update.service` exécute
+  `bin/remotelabz-update.sh` en root hors du sandbox d'Apache, et le script
+  horodate et journalise lui-même sa sortie dans `var/log/update-front.log`
+  (préfixe `AAAA-MM-JJ HH:MM:SS` par ligne, aussi en CLI).
 - **Worker** : le controller se connecte en SSH au worker et lance
   `nohup /opt/remotelabz-worker/bin/remotelabz-worker-update.sh > /var/log/remotelabz-worker-update.log 2>&1 &`
   (le script worker gère déjà le restart propre de `remotelabz-worker.service` sans

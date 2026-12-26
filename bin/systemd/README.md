@@ -24,12 +24,16 @@ et timers de RemoteLabz.
 | **Daemon** | `remotelabz.service` | Consommateur de messages (messenger) | En continu (démarrage) |
 | **Daemon** | `remotelabz-proxy.service` | Proxy de redirection | En continu (démarrage) |
 | **Daemon** | `remotelabz-files-sync.service` | Synchronisation nocturne des fichiers de référence (service permanent, 1 passage par nuit à 03:00, rattrapage jusqu'à 07:00) | En continu (démarrage), planification interne — **aucun timer ni cron** |
+| **Service** | `remotelabz-update.service` | Met à jour le front (`bin/remotelabz-update.sh`), lancé en root hors du sandbox d'Apache | Déclenché ponctuellement par la page Update (`systemctl start`, sans activation au boot) |
 
 > **Important** : toutes les unités qui lancent `bin/console` s'exécutent
 > sous l'utilisateur `www-data` (celui de l'application web). C'est
 > volontaire : un seul utilisateur écrit dans `var/cache/prod/`, ce qui
 > évite les erreurs `Failed to save key ... Permission denied` lorsque
 > root et www-data écrivent alternativement dans le même cache.
+> Exception : `remotelabz-update.service` s'exécute en root (installation des
+> règles sudoers, liens systemd, configuration OpenVPN, redémarrage des
+> services).
 
 ---
 

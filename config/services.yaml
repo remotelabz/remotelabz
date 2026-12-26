@@ -87,11 +87,11 @@ parameters:
     app.ssh.worker.port : '%env(string:SSH_USER_PORT)%'
     app.ssh.worker.directory : '%env(string:SSH_WORKER_DIRECTORY)%'
 
-    # Chemin du script de mise a jour du front tel qu'installe sur le serveur.
+    # Service systemd charge d'executer la mise a jour du front hors du
+    # sandbox d'Apache (ProtectSystem=full rend /etc et /root en lecture seule).
     # Doit correspondre exactement a la regle sudoers REMOTELABZ_UPDATE
-    # (/bin/bash /opt/remotelabz/bin/remotelabz-update.sh) : sudo compare le
-    # chemin litteralement, sans resoudre les symlinks.
-    app.update.front_script: '/opt/remotelabz/bin/remotelabz-update.sh'
+    # (/bin/systemctl start [--no-block] remotelabz-update.service).
+    app.update.front_service: 'remotelabz-update.service'
 
 services:
     # default configuration for services in *this* file
@@ -569,7 +569,7 @@ services:
             $logger: '@monolog.logger'
             $cache: '@cache.app'
             $projectDir: '%kernel.project_dir%'
-            $frontUpdateScript: '%app.update.front_script%'
+            $frontUpdateService: '%app.update.front_service%'
             $configWorkerRepository: '@App\Repository\ConfigWorkerRepository'
             $remoteVersionService: '@App\Service\RemoteVersionService'
             $sshUser: '%app.ssh.worker.user%'
