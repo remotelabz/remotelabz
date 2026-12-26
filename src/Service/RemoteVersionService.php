@@ -232,7 +232,26 @@ class RemoteVersionService
                 $reference = $this->referenceForBranch($info['branch'], $info['origin_branch'], $this->githubWorkerRepository);
                 if ($reference !== null) {
                     $worker['remote'] = $reference['label'];
-                    $worker['update_available'] = !$this->isLocalUpToDate($info['version'], $reference['version']);
+                    $referenceBranch = in_array($info['branch'], ['dev', 'master'], true)
+                        ? $info['branch']
+                        : $info['origin_branch'];
+
+                    if ($referenceBranch === 'master') {
+                        $worker['update_available'] = !$this->isLocalUpToDate($info['version'], $reference['version']);
+                    } else {
+                        // Même logique que le front sur dev / branche issue de
+                        // dev : à jour si HEAD n'est pas en retard sur origin/dev
+                        // (et non comparaison du tag au titre du milestone, qui
+                        // marque à tort comme en retard un worker pourtant au
+                        // dernier commit de dev).
+                        $behind = $info['behind_dev'] ?? null;
+                        if ($behind !== null) {
+                            $worker['update_available'] = $behind > 0;
+                            $worker['current'] .= sprintf(' (%d commit(s) en retard sur dev)', $behind);
+                        } else {
+                            $worker['update_available'] = !$this->isLocalUpToDate($info['version'], $reference['version']);
+                        }
+                    }
                 }
             } catch (\Exception $e) {
                 $this->logger->warning('[RemoteVersionService:checkWorkers]::Probe failed', [
@@ -383,7 +402,9 @@ class RemoteVersionService
                 . 'if [ "$dev_date" -ge "$master_date" ]; then origin=dev; else origin=master; fi; '
                 . 'elif [ -n "$dev_mb" ]; then origin=dev; '
                 . 'elif [ -n "$master_mb" ]; then origin=master; else origin=unknown; fi; '
-                . 'printf "%%s\\n%%s\\n%%s\\n" "$branch" "$version" "$origin"',
+                . 'behind_dev=$(git -C "$real" rev-list --count HEAD..origin/dev 2>/dev/null || echo -1); '
+                . 'behind_master=$(git -C "$real" rev-list --count HEAD..origin/master 2>/dev/null || echo -1); '
+                . 'printf "%%s\\n%%s\\n%%s\\n%%s\\n%%s\\n" "$branch" "$version" "$origin" "$behind_dev" "$behind_master"',
                 $dir, $dir
             );
 
@@ -398,10 +419,16 @@ class RemoteVersionService
                 return null;
             }
 
+            $toCountOrNull = static function ($value): ?int {
+                return is_numeric($value) && (int) $value >= 0 ? (int) $value : null;
+            };
+
             return [
                 'branch' => $lines[0],
                 'version' => $lines[1],
                 'origin_branch' => $lines[2] ?? 'unknown',
+                'behind_dev' => $toCountOrNull($lines[3] ?? null),
+                'behind_master' => $toCountOrNull($lines[4] ?? null),
             ];
         } finally {
             @ssh2_disconnect($connection);
