@@ -48,6 +48,30 @@ COMMIT_HASH=$(git rev-parse HEAD 2>/dev/null || echo "unknown")
 COMMIT_SHORT=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
 
+# Déterminer la branche d'origine (dev ou master) : la branche dont le
+# merge-base est le plus récent est considérée comme l'origine.
+# Pour dev/master eux-mêmes, c'est leur propre nom.
+ORIGIN_BRANCH=""
+if [ "$BRANCH" = "dev" ] || [ "$BRANCH" = "master" ]; then
+    ORIGIN_BRANCH="$BRANCH"
+else
+    DEV_MERGE_BASE=$(git merge-base dev HEAD 2>/dev/null || true)
+    MASTER_MERGE_BASE=$(git merge-base master HEAD 2>/dev/null || true)
+    if [ -n "$DEV_MERGE_BASE" ] && [ -n "$MASTER_MERGE_BASE" ]; then
+        DEV_MB_DATE=$(git log -1 --format=%ct "$DEV_MERGE_BASE" 2>/dev/null || echo 0)
+        MASTER_MB_DATE=$(git log -1 --format=%ct "$MASTER_MERGE_BASE" 2>/dev/null || echo 0)
+        if [ "$DEV_MB_DATE" -ge "$MASTER_MB_DATE" ]; then
+            ORIGIN_BRANCH="dev"
+        else
+            ORIGIN_BRANCH="master"
+        fi
+    elif [ -n "$DEV_MERGE_BASE" ]; then
+        ORIGIN_BRANCH="dev"
+    elif [ -n "$MASTER_MERGE_BASE" ]; then
+        ORIGIN_BRANCH="master"
+    fi
+fi
+
 # Lire la version du fichier
 if [ -f "$PROJECT_DIR/version" ]; then
     VERSION=$(cat "$PROJECT_DIR/version" | tr -d '\n\r')
@@ -72,6 +96,7 @@ cat > "$OUTPUT_FILE" << EOF
     "branch": "$BRANCH",
     "commit_url": "$COMMIT_URL",
     "github_url": "$GITHUB_REPO",
+    "origin_branch": "$ORIGIN_BRANCH",
     "updated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 EOF

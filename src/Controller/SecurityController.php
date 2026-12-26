@@ -5,6 +5,7 @@ namespace App\Controller;
 use DateTime;
 use App\Form\NewPasswordType;
 use App\Service\GitVersionService;
+use App\Service\RemoteVersionService;
 
 use App\Repository\UserRepository;
 use App\Entity\PasswordResetRequest;
@@ -64,6 +65,11 @@ class SecurityController extends AbstractController
      */
     private $gitVersionService;
 
+    /**
+     * @var RemoteVersionService
+     */
+    private $remoteVersionService;
+
     protected $maintenance;
     protected $contact_mail;
     protected $entityManager;
@@ -79,6 +85,7 @@ class SecurityController extends AbstractController
         string $contact_mail,
         EntityManagerInterface $entityManager,
         GitVersionService $gitVersionService,
+        RemoteVersionService $remoteVersionService,
         LoggerInterface $logger,
         Security $security
     )
@@ -91,6 +98,7 @@ class SecurityController extends AbstractController
         $this->contact_mail = $contact_mail;
         $this->entityManager = $entityManager;
         $this->gitVersionService = $gitVersionService;
+        $this->remoteVersionService = $remoteVersionService;
         $this->logger = $logger;
         $this->security = $security;
 
@@ -115,10 +123,7 @@ class SecurityController extends AbstractController
             'last_username' => $lastUsername,
             'error' => $error,
             'version' => $versionData['version_file'],
-            'commit' => $versionData['commit_short'],
-            'commit_url' => $versionData['commit_url'],
-            'branch' => $versionData['branch'],
-            'github_url' => $versionData['github_url'],
+            'version_detail' => $this->buildVersionDetail($versionData),
             'maintenance' => $this->maintenance,
             'general_message' => $generalMessage ? $generalMessage->getMessage() : null
         ]);
@@ -128,6 +133,40 @@ class SecurityController extends AbstractController
     public function shibboleth(UrlGeneratorInterface $urlGenerator): Response
     {
         return new RedirectResponse('/');
+    }
+
+    /**
+     * Détail de version affiché sous la page de login, selon la branche
+     * courante (plan : doc/update-available-indicator.md) :
+     *  - master          : dernière release GitHub ;
+     *  - dev             : milestone ouvert courant ;
+     *  - autre branche   : branche d'origine (+ milestone si issue de dev).
+     *
+     * Lecture de cache uniquement (remplie par le check post-login admin) :
+     * la page de login est publique, on n'effectue AUCUN appel réseau ici.
+     */
+    private function buildVersionDetail(array $versionData): ?string
+    {
+        $status = $this->remoteVersionService->getCachedStatus();
+        if ($status === null || empty($status['front'])) {
+            return null;
+        }
+
+        $branch = $versionData['branch'] ?? 'unknown';
+        $originBranch = $versionData['origin_branch'] ?? 'unknown';
+        $remote = $status['front']['remote'] ?? null;
+        if ($remote === null || $remote === '') {
+            return null;
+        }
+
+        if ($branch === 'master') {
+            return $remote;
+        }
+        if ($branch === 'dev') {
+            return $remote;
+        }
+
+        return sprintf('branche issue de %s, %s', $originBranch, $remote);
     }
 
     #[Route(path: '/api/auth', name: 'api_login_check', methods: ['POST'])]

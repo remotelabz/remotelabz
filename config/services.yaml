@@ -23,6 +23,7 @@ parameters:
     shibboleth_remote_user_var: 'eppn'
     api_key_cookie_name: 'bearer'
     github_repository: 'https://github.com/remotelabz/remotelabz'
+    github_worker_repository: 'https://github.com/remotelabz/remotelabz-worker'
     git_version_cache_expiry: 1 # 20h de cache
 
     app.worker_port: '%env(resolve:WORKER_PORT)%'
@@ -518,6 +519,62 @@ services:
     App\Security\AuthenticationSuccessHandler:
         arguments:
             $loginNotificationService: '@App\Service\LoginNotificationService'
+
+    # Vérification de mise à jour (front + workers) : GitHub API + SSH,
+    # timeout 2 s, résultat en cache 30 min (5 min en cas d'échec réseau).
+    App\Service\RemoteVersionService:
+        arguments:
+            $httpClient: '@http_client'
+            $cache: '@cache.app'
+            $logger: '@monolog.logger'
+            $gitVersionService: '@App\Service\GitVersionService'
+            $projectDir: '%kernel.project_dir%'
+            $githubRepository: '%github_repository%'
+            $githubWorkerRepository: '%github_worker_repository%'
+            $configWorkerRepository: '@App\Repository\ConfigWorkerRepository'
+            $sshUser: '%app.ssh.worker.user%'
+            $sshPasswd: '%app.ssh.worker.passwd%'
+            $sshPrivateKey: '%app.ssh.worker.privatekey%'
+            $sshPublicKey: '%app.ssh.worker.publickey%'
+            $sshPort: '%app.ssh.worker.port%'
+            $sshWorkerDirectory: '%app.ssh.worker.directory%'
+
+    # Check lancé (fork) après un login admin, ou manuellement.
+    App\Command\CheckUpdateCommand:
+        tags:
+            - { name: 'console.command' }
+
+    # Fork du check après un login administrateur (jamais bloquant).
+    App\EventListener\LoginSuccessUpdateCheckListener:
+        arguments:
+            $logger: '@monolog.logger'
+            $remoteVersionService: '@App\Service\RemoteVersionService'
+            $projectDir: '%kernel.project_dir%'
+        tags:
+            - { name: kernel.event_listener, event: security.interactive_login, method: onInteractiveLogin }
+
+    # Expose update_status() aux templates (lecture de cache uniquement).
+    App\Twig\RemoteVersionExtension:
+        tags: ['twig.extension']
+
+    # Orchestration des mises à jour (front + workers) et statut.
+    App\Service\UpdateRunner:
+        arguments:
+            $logger: '@monolog.logger'
+            $cache: '@cache.app'
+            $projectDir: '%kernel.project_dir%'
+            $configWorkerRepository: '@App\Repository\ConfigWorkerRepository'
+            $remoteVersionService: '@App\Service\RemoteVersionService'
+            $sshUser: '%app.ssh.worker.user%'
+            $sshPasswd: '%app.ssh.worker.passwd%'
+            $sshPrivateKey: '%app.ssh.worker.privatekey%'
+            $sshPublicKey: '%app.ssh.worker.publickey%'
+            $sshPort: '%app.ssh.worker.port%'
+            $sshWorkerDirectory: '%app.ssh.worker.directory%'
+
+    App\Controller\AdminUpdateController:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
 
 
 when@prod:

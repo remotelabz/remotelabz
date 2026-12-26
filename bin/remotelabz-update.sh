@@ -3,6 +3,49 @@
 #    rm package-lock.json
 #fi;
 cd /opt/remotelabz
+
+# ---------------------------------------------------------------------------
+# Statut de la mise a jour, consulte par la page Update du front
+# (GET /admin/update/status). Fichier : /opt/remotelabz/var/update-status.json
+# ---------------------------------------------------------------------------
+UPDATE_STATUS_FILE="/opt/remotelabz/var/update-status.json"
+UPDATE_LOG_FILE="/opt/remotelabz/var/log/update-front.log"
+
+write_update_status() {
+    local state="$1"
+    local exit_code="${2:-}"
+    [ -d "$(dirname "$UPDATE_STATUS_FILE")" ] || mkdir -p "$(dirname "$UPDATE_STATUS_FILE")"
+    php -r '
+        $file = $argv[1]; $state = $argv[2]; $exitCode = $argv[3] === "" ? null : (int) $argv[3];
+        $data = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
+        $entry = [
+            "state" => $state,
+            "started_at" => $data["front"]["started_at"] ?? date("c"),
+            "updated_at" => date("c"),
+        ];
+        if ($state === "done" || $state === "error") {
+            $entry["finished_at"] = date("c");
+        }
+        if ($exitCode !== null) {
+            $entry["exit_code"] = $exitCode;
+        }
+        $data["front"] = array_merge($data["front"] ?? [], $entry);
+        file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
+    ' "$UPDATE_STATUS_FILE" "$state" "$exit_code" 2>/dev/null || true
+}
+
+on_exit() {
+    local code=$?
+    if [ "$code" -eq 0 ]; then
+        write_update_status "done" 0
+    else
+        write_update_status "error" "$code"
+        echo "MISE A JOUR ECHOUEE (code $code), voir $UPDATE_LOG_FILE" >&2
+    fi
+}
+trap on_exit EXIT
+write_update_status "running"
+# ---------------------------------------------------------------------------
 mv /opt/remotelabz/config/packages/messenger.yaml ~/
 git restore /opt/remotelabz/config/packages/messenger.yaml
 mv /opt/remotelabz/config/packages/dev/web_profiler.yaml ~/
