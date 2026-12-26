@@ -1,0 +1,109 @@
+{% extends 'dashboard.base.html.twig' %}
+
+{% block breadcrumbs %}
+    {%- set breadcrumbs = breadcrumbs|merge({ 'OS and ISO sync': path('admin_reference_files_index') }) -%}
+    {{ parent() }}
+{% endblock %}
+
+{% block sidebar %}
+    {% set category = 'reference_files' %}
+    {{ parent() }}
+{% endblock %}
+
+{% block wrapper %}
+<div class="container">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h2>Operating system and ISO distribution</h2>
+            <p class="text-muted mb-0">Live worker inventory checked at {{ checkedAt|date('Y-m-d H:i:s') }}.</p>
+        </div>
+        <a class="btn btn-outline-secondary" href="{{ path('admin_reference_files_index') }}">Refresh inventory</a>
+    </div>
+
+    {% if workers is empty %}
+        <div class="alert alert-warning">No worker configured.</div>
+    {% endif %}
+
+    <div class="table-responsive">
+        <table class="table table-sm table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Template / ISO</th>
+                    <th>Type</th>
+                    <th>Filename</th>
+                    <th>Front staging</th>
+                    {% for worker in workers %}
+                        <th>{{ worker.IPv4 }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for file in files %}
+                    <tr>
+                        <td>{{ file.name }}</td>
+                        <td>{{ file.platform|upper }}</td>
+                        <td>
+                            <a href="{{ path(file.detail_route, {id: file.detail_id}) }}"><code>{{ file.filename }}</code></a>
+                        </td>
+                        <td>
+                            {% if file.type == 'lxc' %}
+                                <span class="text-muted">Not applicable</span>
+                            {% elseif file.front_present %}
+                                <span class="badge text-bg-info">Available</span>
+                            {% else %}
+                                <span class="badge text-bg-secondary">Purged / absent</span>
+                            {% endif %}
+                        </td>
+                        {% for workerState in file.workers %}
+                            <td>
+                                {% if workerState.state == 'present' %}
+                                    <span class="badge text-bg-success">Present</span>
+                                    {% if workerState.tracking and workerState.tracking.lastVerifiedAt %}
+                                        <br><small class="text-muted">Verified {{ workerState.tracking.lastVerifiedAt|date('Y-m-d H:i') }}</small>
+                                    {% endif %}
+                                {% elseif workerState.state == 'missing' %}
+                                    <span class="badge text-bg-danger">Missing</span>
+                                    {% if workerState.can_copy %}
+                                        <form method="post" action="{{ path('admin_reference_files_copy', {referenceId: file.reference.id, workerId: workerState.worker.id}) }}" class="mt-1 d-inline-flex align-items-center gap-1">
+                                            <input type="hidden" name="_token" value="{{ csrf_token('reference_file_copy_' ~ file.reference.id ~ '_' ~ workerState.worker.id) }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-primary">Copy here</button>
+                                            {% if workerState.tracking and (workerState.tracking.lastError or workerState.tracking.status == 'error') %}
+                                                {% set copyError = workerState.tracking.lastError|default('Last copy failed') %}
+                                                <span class="text-danger" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ copyError }}" aria-label="{{ copyError }}">
+                                                    <i class="fas fa-exclamation-triangle"></i>
+                                                </span>
+                                            {% endif %}
+                                        </form>
+                                    {% endif %}
+                                {% elseif workerState.state == 'disabled' %}
+                                    <span class="badge text-bg-secondary">Disabled</span>
+                                {% elseif workerState.state == 'unknown' %}
+                                    <span class="badge text-bg-warning">Unknown (inventory incomplete)</span>
+                                {% else %}
+                                    <span class="badge text-bg-warning">Unknown (unreachable)</span>
+                                    {% if workerState.tracking and workerState.tracking.lastError %}
+                                        <br><small class="text-danger">{{ workerState.tracking.lastError }}</small>
+                                    {% endif %}
+                                {% endif %}
+                                {% if workerState.state != 'present' %}
+                                    {% if workerState.tracking and workerState.tracking.status == 'copying' %}
+                                        <br><small class="text-primary">Copy in progress</small>
+                                    {% elseif workerState.tracking and workerState.tracking.status == 'error' %}
+                                        {% if not workerState.can_copy %}
+                                            <br><small class="text-danger">{{ workerState.tracking.lastError|default('Last copy failed') }}</small>
+                                        {% endif %}
+                                    {% endif %}
+                                {% endif %}
+                            </td>
+                        {% endfor %}
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="{{ 4 + workers|length }}" class="text-muted">No file-backed QEMU/LXC templates or ISOs found.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

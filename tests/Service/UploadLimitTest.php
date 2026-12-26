@@ -38,6 +38,43 @@ class UploadLimitTest extends TestCase
         ];
     }
 
+    /**
+     * @dataProvider provideUploadErrors
+     */
+    public function testDescribeUploadError(int $errorCode, ?string $expected, bool $expectContainsLimit = false): void
+    {
+        $message = UploadLimit::describeUploadError($errorCode, 2097152);
+
+        if (null === $expected) {
+            $this->assertNull($message);
+            return;
+        }
+
+        $this->assertNotNull($message);
+        $this->assertStringContainsString($expected, $message);
+        if ($expectContainsLimit) {
+            $this->assertStringContainsString(UploadLimit::format(2097152), $message);
+        }
+    }
+
+    /**
+     * @return array<string, array{int, ?string, bool?}>
+     */
+    public static function provideUploadErrors(): array
+    {
+        return [
+            'ok returns null' => [\UPLOAD_ERR_OK, null],
+            'ini size mentions the limit' => [\UPLOAD_ERR_INI_SIZE, 'upload_max_filesize', true],
+            'form size mentions the limit' => [\UPLOAD_ERR_FORM_SIZE, 'post_max_size', true],
+            'partial suggests a retry' => [\UPLOAD_ERR_PARTIAL, 'interrupted'],
+            'no file' => [\UPLOAD_ERR_NO_FILE, 'No file was uploaded'],
+            'no tmp dir is a server misconfiguration' => [UploadLimit::UPLOAD_ERR_NO_TMP, 'upload_tmp_dir'],
+            'disk full' => [UploadLimit::UPLOAD_ERR_DISK_FULL, 'disk is full'],
+            'extension blocked' => [\UPLOAD_ERR_EXTENSION, 'PHP extension'],
+            'unknown code is reported' => [99, 'PHP error code 99'],
+        ];
+    }
+
     public function testMaxBytesIsTheSmallestPositivePhpLimit(): void
     {
         $upload = self::iniToBytes((string) ini_get('upload_max_filesize'));

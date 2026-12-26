@@ -9,6 +9,8 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use App\Service\Network\RouteManagerService;
+use App\Service\Monitor\UploadConfigMonitor;
+use Psr\Log\LoggerInterface;
 
     /* Usage
     * # Exécution normale
@@ -34,11 +36,15 @@ class RouteMonitorCommand extends Command
 {
 
     private $routeManager;
+    private UploadConfigMonitor $uploadConfigMonitor;
+    private LoggerInterface $logger;
 
-    public function __construct(RouteManagerService $routeManager)
+    public function __construct(RouteManagerService $routeManager, UploadConfigMonitor $uploadConfigMonitor, LoggerInterface $logger)
     {
         parent::__construct();
         $this->routeManager = $routeManager;
+        $this->uploadConfigMonitor = $uploadConfigMonitor;
+        $this->logger = $logger;
     }
 
     protected function configure(): void
@@ -59,6 +65,24 @@ class RouteMonitorCommand extends Command
         $dryRun = $input->getOption('dry-run');
 
         $io->title($dryRun ? 'Route Monitor (DRY-RUN)' : 'Route Monitor');
+
+        // Contrôle de la configuration d'upload (toutes les 5 minutes via le
+        // timer) : détecte une régression PHP/Apache qui casserait les gros
+        // uploads, et alerte les administrateurs. Ne doit jamais bloquer la
+        // synchro des routes.
+        if (!$dryRun) {
+            try {
+                $uploadReport = $this->uploadConfigMonitor->run();
+                $io->writeln(sprintf(
+                    '[uploads] Configuration %s (source: %s)',
+                    $uploadReport['status'],
+                    $uploadReport['source'] ?? 'unknown'
+                ));
+            } catch (\Throwable $e) {
+                $this->logger->error('[RouteMonitorCommand:execute]::Upload config check failed: '.$e->getMessage());
+                $io->writeln('[uploads] Configuration check failed (see logs)');
+            }
+        }
 
         $stats = $this->routeManager->syncAllRoutes($dryRun);
 

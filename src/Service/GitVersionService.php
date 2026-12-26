@@ -80,6 +80,13 @@ class GitVersionService
                 }
             }
 
+            // Clé optionnelle (ajoutée par une version récente du script shell) :
+            // on la déduit localement si absente pour rester compatible avec les
+            // fichiers git-version.json existants.
+            if (!isset($data['origin_branch']) || $data['origin_branch'] === '') {
+                $data['origin_branch'] = $this->computeOriginBranch($data['branch']);
+            }
+
             $this->logger->debug('[GitVersionService:readGitVersionFile] Git version data loaded', $data);
 
             return $data;
@@ -107,8 +114,62 @@ class GitVersionService
             'branch' => 'unknown',
             'commit_url' => $this->githubRepository,
             'github_url' => $this->githubRepository,
+            'origin_branch' => 'unknown',
             'updated_at' => date('c')
         ];
+    }
+
+    /**
+     * Déduit la branche d'origine (dev ou master) de la branche courante :
+     * la branche dont le merge-base est le plus récent est retenue.
+     */
+    private function computeOriginBranch(?string $branch): string
+    {
+        if ($branch === 'dev' || $branch === 'master') {
+            return $branch;
+        }
+
+        $mergeBases = [];
+        foreach (['dev', 'master'] as $candidate) {
+            try {
+                $mergeBase = $this->runGitCommand('merge-base ' . escapeshellarg($candidate) . ' HEAD');
+                if ($mergeBase !== null) {
+                    $date = $this->runGitCommand('log -1 --format=%ct ' . escapeshellarg($mergeBase));
+                    $mergeBases[$candidate] = (int) ($date ?? 0);
+                }
+            } catch (\Exception $e) {
+                $this->logger->debug('[GitVersionService:computeOriginBranch] merge-base failed', ['candidate' => $candidate]);
+            }
+        }
+
+        if (empty($mergeBases)) {
+            return 'unknown';
+        }
+
+        arsort($mergeBases);
+        return array_key_first($mergeBases);
+    }
+
+    /**
+     * Exécute une commande git locale, retourne la sortie trimmée ou null.
+     */
+    private function runGitCommand(string $command): ?string
+    {
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $process = proc_open('git ' . $command, $descriptors, $pipes, $this->projectDir);
+        if (!is_resource($process)) {
+            return null;
+        }
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+        if ($exitCode !== 0) {
+            return null;
+        }
+        $output = trim((string) $output);
+        return $output !== '' ? $output : null;
     }
 
     /**

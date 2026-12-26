@@ -23,9 +23,9 @@ parameters:
     shibboleth_remote_user_var: 'eppn'
     api_key_cookie_name: 'bearer'
     github_repository: 'https://github.com/remotelabz/remotelabz'
+    github_worker_repository: 'https://github.com/remotelabz/remotelabz-worker'
     git_version_cache_expiry: 1 # 20h de cache
 
-    app.worker_server: '%env(resolve:WORKER_SERVER)%'
     app.worker_port: '%env(resolve:WORKER_PORT)%'
 
     #app.websocket_proxy_port: '%env(resolve:WEBSOCKET_PROXY_PORT)%'
@@ -87,6 +87,12 @@ parameters:
     app.ssh.worker.port : '%env(string:SSH_USER_PORT)%'
     app.ssh.worker.directory : '%env(string:SSH_WORKER_DIRECTORY)%'
 
+    # Service systemd charge d'executer la mise a jour du front hors du
+    # sandbox d'Apache (ProtectSystem=full rend /etc et /root en lecture seule).
+    # Doit correspondre exactement a la regle sudoers REMOTELABZ_UPDATE
+    # (/bin/systemctl start [--no-block] remotelabz-update.service).
+    app.update.front_service: 'remotelabz-update.service'
+
 services:
     # default configuration for services in *this* file
     _defaults:
@@ -124,6 +130,10 @@ services:
     App\Service\Monitor\RouterServiceMonitor:
         arguments:
             $routeManager: '@App\Service\Network\RouteManagerService'
+
+    App\Service\Monitor\MessengerConnectionMonitor:
+        arguments:
+            $frontTransport: '@messenger.transport.front'
 
     # Command utilise le RouteManagerService
     App\Command\RouteMonitorCommand:
@@ -265,7 +275,6 @@ services:
     
     App\Service\Instance\InstanceManager:
         arguments:
-            $workerServer: '%app.worker_server%'
             $workerPort: '%app.worker_port%'
             $rootDirectory: '%kernel.project_dir%'
             $singleServer: '%app.general.single_srv%'
@@ -289,7 +298,6 @@ services:
 
     App\Service\Worker\WorkerManager:
         arguments:
-            $workerServer: '%app.worker_server%'
             $workerPort: '%app.worker_port%'
             $publicAddress: '%app.general.public_address%'
             $systemdUnitClassifier: '@systemd_unit_classifier_worker'
@@ -338,13 +346,54 @@ services:
 
     App\Service\Proxy\ProxyManager:
         arguments:
-            $workerServer: '%app.worker_server%'
             $remotelabzProxyServer: '%app.services.proxy.server%'
             $remotelabzProxyServerAPI: '%app.services.proxy.server.api%'
             $remotelabzProxyPort: '%app.services.proxy.port%'
             $remotelabzProxyApiPort: '%app.services.proxy.port.api%'
             $remotelabzProxyUseHttps: '%app.services.proxy.https%'
             $remotelabzProxyUseWss: '%app.services.proxy.wss%'
+
+    App\Service\ReferenceFileManager:
+        arguments:
+            $imageDirectory: '%image_directory%'
+            $isoDirectory: '%iso_directory%'
+            $workerPort: '%app.worker_port%'
+            $workerHttpTimeout: 10
+
+    # Synchronisation nocturne des fichiers de référence (voir
+    # doc/reference-files-workers-sync.md). Le service permanent
+    # remotelabz-files-sync.service est l'unique planificateur : aucun timer
+    # ni cron.
+    App\Service\ReferenceFileSyncManager:
+        arguments:
+            $workerPort: '%app.worker_port%'
+            $workerHttpTimeout: 10
+            $stateDirectory: '%kernel.project_dir%/var/files-sync'
+            $lockFile: '%kernel.project_dir%/var/lock/reference-files-sync.lock'
+
+    App\Command\SyncReferenceFilesCommand:
+        tags:
+            - { name: 'console.command' }
+
+    App\Command\SyncReferenceFilesServiceCommand:
+        tags:
+            - { name: 'console.command' }
+
+    # Fiabilité des uploads de gros fichiers : vérifie la configuration du
+    # SAPI web via /api/uploads/check (lance par le route-monitor toutes les
+    # 5 minutes et à la main via app:uploads:check) et alerte les admins.
+    App\Service\UploadConfigChecker:
+        arguments:
+            $imageDirectory: '%image_directory%'
+            $isoDirectory: '%iso_directory%'
+
+    App\Service\Monitor\UploadConfigMonitor:
+        arguments:
+            $stateDirectory: '%kernel.project_dir%/var/upload-check'
+
+    App\Command\UploadsCheckCommand:
+        tags:
+            - { name: 'console.command' }
 
     App\Service\Files2WorkerManager:
         arguments:
@@ -361,7 +410,6 @@ services:
         arguments:
             $remotelabzProxyApiPort: '%app.services.proxy.port.api%'
             $remotelabzProxyServerAPI: '%app.services.proxy.server.api%'
-            $workerServer: '%app.worker_server%'
             $workerPort: '%app.worker_port%'
             $sshPublicKey: '%app.ssh.worker.publickey%'
             $sshPrivateKey: '%app.ssh.worker.privatekey%'
@@ -477,6 +525,63 @@ services:
     App\Security\AuthenticationSuccessHandler:
         arguments:
             $loginNotificationService: '@App\Service\LoginNotificationService'
+
+    # Vérification de mise à jour (front + workers) : GitHub API + SSH,
+    # timeout 2 s, résultat en cache 30 min (5 min en cas d'échec réseau).
+    App\Service\RemoteVersionService:
+        arguments:
+            $httpClient: '@http_client'
+            $cache: '@cache.app'
+            $logger: '@monolog.logger'
+            $gitVersionService: '@App\Service\GitVersionService'
+            $projectDir: '%kernel.project_dir%'
+            $githubRepository: '%github_repository%'
+            $githubWorkerRepository: '%github_worker_repository%'
+            $configWorkerRepository: '@App\Repository\ConfigWorkerRepository'
+            $sshUser: '%app.ssh.worker.user%'
+            $sshPasswd: '%app.ssh.worker.passwd%'
+            $sshPrivateKey: '%app.ssh.worker.privatekey%'
+            $sshPublicKey: '%app.ssh.worker.publickey%'
+            $sshPort: '%app.ssh.worker.port%'
+            $sshWorkerDirectory: '%app.ssh.worker.directory%'
+
+    # Check lancé (fork) après un login admin, ou manuellement.
+    App\Command\CheckUpdateCommand:
+        tags:
+            - { name: 'console.command' }
+
+    # Fork du check après un login administrateur (jamais bloquant).
+    App\EventListener\LoginSuccessUpdateCheckListener:
+        arguments:
+            $logger: '@monolog.logger'
+            $remoteVersionService: '@App\Service\RemoteVersionService'
+            $projectDir: '%kernel.project_dir%'
+        tags:
+            - { name: kernel.event_listener, event: security.interactive_login, method: onInteractiveLogin }
+
+    # Expose update_status() aux templates (lecture de cache uniquement).
+    App\Twig\RemoteVersionExtension:
+        tags: ['twig.extension']
+
+    # Orchestration des mises à jour (front + workers) et statut.
+    App\Service\UpdateRunner:
+        arguments:
+            $logger: '@monolog.logger'
+            $cache: '@cache.app'
+            $projectDir: '%kernel.project_dir%'
+            $frontUpdateService: '%app.update.front_service%'
+            $configWorkerRepository: '@App\Repository\ConfigWorkerRepository'
+            $remoteVersionService: '@App\Service\RemoteVersionService'
+            $sshUser: '%app.ssh.worker.user%'
+            $sshPasswd: '%app.ssh.worker.passwd%'
+            $sshPrivateKey: '%app.ssh.worker.privatekey%'
+            $sshPublicKey: '%app.ssh.worker.publickey%'
+            $sshPort: '%app.ssh.worker.port%'
+            $sshWorkerDirectory: '%app.ssh.worker.directory%'
+
+    App\Controller\AdminUpdateController:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
 
 
 when@prod:

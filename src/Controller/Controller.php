@@ -7,9 +7,6 @@ use JMS\Serializer\SerializationContext;
 use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use FOS\RestBundle\Controller\AbstractFOSRestController;
-use App\Service\Network\NetworkManager;
-use App\Service\System\FrontendStatus;
-use App\Service\Worker\WorkerManager;
 
 /**
  * Provides custom JSON handling using JMSSerializer.
@@ -58,18 +55,9 @@ class Controller extends AbstractFOSRestController
     }
 
     #[Route(path: '/admin', name: 'admin')]
-    public function adminAction(WorkerManager $workerManager, FrontendStatus $frontendStatus)
+    public function adminAction()
     {
-        $workersSystemdStatus = $workerManager->checkWorkersSystemdStatusAction();
-        $usages = ['front' => $frontendStatus->getUsage()];
-        foreach ($workerManager->checkWorkersAction(5) as $usage) {
-            $usages[$usage['worker']] = $usage;
-        }
-        return $this->render('dashboard/admin.html.twig', [
-            'frontStatus' => $frontendStatus->getStatus(),
-            'workersSystemdStatus' => $workersSystemdStatus,
-            'usages' => $usages,
-        ]);
+        return $this->redirectToRoute('services');
     }
 
 }

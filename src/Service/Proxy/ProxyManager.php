@@ -8,7 +8,6 @@ use Psr\Log\LoggerInterface;
 class ProxyManager
 {
     protected $logger;
-    protected $workerServer;
     protected $remotelabzProxyServer;
     protected $remotelabzProxyServerAPI;
     protected $remotelabzProxyPort;
@@ -17,7 +16,6 @@ class ProxyManager
     protected $remotelabzProxyUseWss;
 
     public function __construct(
-        string $workerServer,
         string $remotelabzProxyServer,
         string $remotelabzProxyServerAPI,
         int $remotelabzProxyPort,
@@ -27,7 +25,6 @@ class ProxyManager
         LoggerInterface $logger
     ) {
         $this->logger = $logger;
-        $this->workerServer = $workerServer;
         $this->remotelabzProxyServer = $remotelabzProxyServer;
         $this->remotelabzProxyServerAPI = $remotelabzProxyServerAPI;
         $this->remotelabzProxyPort = $remotelabzProxyPort;

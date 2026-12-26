@@ -1,0 +1,195 @@
+{% extends 'dashboard.base.html.twig' %}
+
+{% block breadcrumbs %}
+    {%- set breadcrumbs = breadcrumbs|merge({ 'Update': path('admin_update') }) -%}
+    {{ parent() }}
+{% endblock %}
+
+{% block sidebar %}
+    {% set category = 'update' %}
+    {{ parent() }}
+{% endblock %}
+
+{% block wrapper %}
+<div class="content-title">
+    <div class="content-title-infos">
+        <h1>Update</h1>
+    </div>
+    <div class="content-title-actions">
+        <button type="button" class="btn btn-secondary" id="btn-check-update">
+            <i class="fas fa-sync-alt"></i> Check
+        </button>
+    </div>
+</div>
+
+{% set status = update_status() %}
+
+{% if status is null %}
+    <div class="alert alert-info">
+        Version check not performed yet. It is launched automatically after
+        login; in the meantime, remote versions are unknown.
+    </div>
+{% endif %}
+
+<div class="content-title">
+    <div class="content-title-infos">
+        <h2>Front</h2>
+    </div>
+</div>
+
+<div class="content-body">
+    <div id="front-result" style="display: none;"></div>
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="row align-items-center">
+                <div class="col-md-4">
+                    <strong>Current version</strong><br>
+                    <span id="front-current">
+                        {{ status and status.front.current is not null ? status.front.current : versionData.version_file ~ ' (' ~ versionData.branch ~ ')' }}
+                    </span>
+                </div>
+                <div class="col-md-3">
+                    <strong>Available version</strong><br>
+                    <span id="front-remote">{{ status and status.front.remote is not null ? status.front.remote : 'unknown' }}</span>
+                </div>
+                <div class="col-md-2">
+                    <strong>Status</strong><br>
+                    <span id="front-state" class="badge text-bg-secondary">unknown</span>
+                </div>
+                <div class="col-md-3 text-end">
+                    <button type="button" class="btn btn-success" id="btn-update-front"
+                            data-target="front">
+                        {{ svg('arrow-up', 's12') }} Update
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="card-footer bg-dark" style="display: none;" id="front-log-box">
+            <pre class="mb-0 text-light small" id="front-log"></pre>
+        </div>
+    </div>
+</div>
+
+<div class="content-title">
+    <div class="content-title-infos">
+        <h2>Workers</h2>
+    </div>
+</div>
+
+<div class="content-body">
+    <div class="card mb-4">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Worker</th>
+                    <th>Current version</th>
+                    <th>Available version</th>
+                    <th>Status</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for ip, worker in (status ? status.workers : {}) %}
+                <tr id="worker-row-{{ ip }}">
+                    <td>
+                        {{ ip }}
+                        {% if worker.available %}
+                            <span class="badge text-bg-success">active</span>
+                        {% else %}
+                            <span class="badge text-bg-secondary">disabled</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if worker.reachable %}
+                            {{ worker.current }}
+                        {% else %}
+                            <span class="text-muted">unreachable</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if worker.reachable and worker.remote is not empty %}
+                            {{ worker.remote }}
+                        {% else %}
+                            <span class="text-muted">—</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if worker.available and worker.reachable %}
+                            {% if worker.update_available %}
+                                <span class="badge text-bg-warning">update available</span>
+                            {% else %}
+                                <span class="badge text-bg-success">up to date</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="badge text-bg-secondary">
+                                {{ worker.available ? 'unreachable' : 'disabled' }}
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-success btn-sm"
+                                data-target="worker_{{ ip }}"
+                                data-worker-ip="{{ ip }}"
+                                {% if not (worker.available and worker.reachable and worker.update_available) or frontBlocked %}disabled{% endif %}
+                                {% if frontBlocked %}title="{{ frontBlockedReason }}"{% endif %}>
+                            {{ svg('arrow-up', 's12') }} Update
+                        </button>
+                    </td>
+                </tr>
+                <tr id="worker-log-row-{{ ip }}" style="display: none;">
+                    <td colspan="5" class="p-0">
+                        <div class="bg-dark p-3">
+                            <pre class="mb-0 text-light small" id="worker-log-{{ ip }}"></pre>
+                        </div>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5" class="text-center text-muted">No worker configured.</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if frontBlocked and (status and status.front.update_available) %}
+    <div class="alert alert-warning" id="front-block-warning">
+        {{ frontBlockedReason }}: the worker Update buttons are disabled until the front is up to date.
+    </div>
+{% endif %}
+
+<!-- Confirmation modal (only when clicking an Update button) -->
+<div class="modal fade" id="updateConfirmModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Confirm update</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p id="updateConfirmText">Launch the update?</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <form method="post" action="{{ path('admin_update_start') }}" id="updateStartForm" class="d-inline">
+                    <input type="hidden" name="_token" value="{{ csrf_token('admin_update_start') }}">
+                    <input type="hidden" name="target" id="updateTarget" value="">
+                    <button type="submit" class="btn btn-success">Launch update</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="update-page"
+     data-status-url="{{ path('admin_update_status') }}"
+     data-check-url="{{ path('admin_update_check') }}"
+     data-check-token="{{ csrf_token('admin_update_check') }}"></div>
+
+{% endblock %}
+
+{% block javascripts %}
+{{ parent() }}
+{{ encore_entry_script_tags('update') }}
+{% endblock %}

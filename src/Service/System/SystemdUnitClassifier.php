@@ -79,6 +79,7 @@ class SystemdUnitClassifier
         $activeState = $service['active_state'] ?? 'inactive';
         $active = 'active' === $activeState;
         $failed = 'failed' === $activeState || 'failed' === ($service['sub_state'] ?? '');
+        $missing = 'not-found' === ($service['load_state'] ?? '');
 
         // A slice is "active" only while it contains processes (labs):
         // being inactive is normal and is not an error. Same for oneshot
@@ -90,8 +91,9 @@ class SystemdUnitClassifier
         };
 
         $service['kind'] = $kind;
+        $service['missing'] = $missing;
         $service['expected_active'] = $expectedActive;
-        $service['ok'] = !$failed && (!$expectedActive || $active);
+        $service['ok'] = !$missing && !$failed && (!$expectedActive || $active);
         $service['kind_label'] = match (true) {
             self::KIND_SLICE === $kind => 'slice',
             self::KIND_TIMER === $kind => 'timer',

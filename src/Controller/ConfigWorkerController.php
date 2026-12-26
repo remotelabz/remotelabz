@@ -34,6 +34,7 @@ use App\Entity\OperatingSystem;
 use App\Service\Worker\WorkerManager;
 use Doctrine\ORM\EntityManagerInterface;
 use App\Service\Files2WorkerManager;
+use App\Service\ReferenceFileManager;
 
 class ConfigWorkerController extends Controller
 {
@@ -45,6 +46,7 @@ class ConfigWorkerController extends Controller
     private $operatingSystemRepository;
     private $workerManager;
     private Files2WorkerManager $Files2WorkerManager;
+    private ReferenceFileManager $referenceFileManager;
     private $configWorkerRepository;
     private $entityManager;
 
@@ -58,7 +60,8 @@ class ConfigWorkerController extends Controller
         OperatingSystemRepository $operatingSystemRepository,
         WorkerManager $workerManager,
         EntityManagerInterface $entityManager,
-        Files2WorkerManager $Files2WorkerManager,        
+        Files2WorkerManager $Files2WorkerManager,
+        ReferenceFileManager $referenceFileManager,
     ) {
         $this->logger = $logger;
         if ($logger == null) {
@@ -72,6 +75,7 @@ class ConfigWorkerController extends Controller
         $this->workerManager = $workerManager;
         $this->entityManager = $entityManager;
         $this->Files2WorkerManager = $Files2WorkerManager;
+        $this->referenceFileManager = $referenceFileManager;
 
     }
 
@@ -150,153 +154,77 @@ class ConfigWorkerController extends Controller
 	#[Put('/api/config/worker/{id<\d+>}', name: 'api_update_worker')]
 	#[IsGranted("ROLE_ADMINISTRATOR", message: "Access denied.")]
     public function updateAction(Request $request, int $id) {
-        $error=false;
-        $workerIP ="";
         $entityManager = $this->entityManager;
         $workerPort = $this->getParameter('app.worker_port');
         $data = json_decode($request->getContent(), true);
 
-        $worker = $this->configWorkerRepository->find(["id" => $id]);
-        
-        $workers = $this->configWorkerRepository->findAll();
-        $i=0;
-        while ($i<count($workers) && $workers[$i]->getAvailable()==0) {
-            $this->logger->debug("[ConfigWorkerController:updateAction]::Value of i ". $i);
-            $i++;
-        }
-        
-        if ($i>=count($workers)) // No activ worker when I activate this worker $id
-            $first_available_worker=$worker;
-        else // At least one activ worker found
-            $first_available_worker=$workers[$i];
-            
-        $first_available_workerIP=$first_available_worker->getIPv4();
-        if (isset($data['IPv4'])) {
-            $worker->setIPv4($data['IPv4']);
-        }
-        else
-            if (isset($data['available'])) {
-                $workerIP=$worker->getIPv4();
-                if ($this->checkWorkerAvailable($workerIP,$workerPort)) {
-                    $worker->setAvailable($data['available']);
-                    $workerIP=$worker->getIPv4();
-                    $entityManager->persist($worker);
-                    $available=($worker->getAvailable()==1)?"Available":"Disable";
-                    $this->logger->info("State of worker ".$workerIP. " has been updated (".$available.").");    
-                    //$this->addFlash('success', 'Worker has been enabled');
-
-                    if ($data['available'] === 1) {                   
-                        $this->logger->debug("[ConfigWorkerController:updateAction]::Worker ". $first_available_workerIP. " is the first available worker.");
-
-                        $operatingSystems=$this->operatingSystemRepository->findAll();
-                        $OS_first_available_worker=$this->getOS_Worker($first_available_workerIP,$workerPort); //Find OS available on the first worker
-                        $OS_available_worker=$this->getOS_Worker($workerIP,$workerPort); //Find OS available on the worker which is enabled
-                        
-                        $this->logger->debug("[ConfigWorkerController:updateAction]::OS on first enabled worker ". $first_available_workerIP. ":".$workerPort.": ".$OS_first_available_worker);
-                        $this->logger->debug("[ConfigWorkerController:updateAction]::OS on enabled worker to eventually sync ". $workerIP. ":".$workerPort.": ".$OS_available_worker);
-
-                        if ($OS_first_available_worker && $OS_available_worker) {
-                            $OS_already_exist_on_first_worker=json_decode($OS_first_available_worker,true);
-                            $OS_already_exist_on_worker=json_decode($OS_available_worker,true);
-
-                            foreach ($operatingSystems as $operatingSystem) {
-                                $os_name=$operatingSystem->getName();
-                                $os_filename=$operatingSystem->getImageFilename();
-                                $os_hypervisor=$operatingSystem->getHypervisor()->getName();
-                                $os_url=$operatingSystem->getImageUrl();
-                                $this->logger->debug("[ConfigWorkerController:updateAction]::Test to sync \"".$os_name."\" with filename \"".$os_filename."\" which is a ".$os_hypervisor." image");
-
-                                if (strtolower($os_hypervisor) === "lxc") {
-                                    if (!in_array($operatingSystem->getImageFilename(),$OS_already_exist_on_worker["lxc"]) && in_array($operatingSystem->getImageFilename(),$OS_already_exist_on_first_worker["lxc"])) {
-                                        $this->logger->debug("[ConfigWorkerController:updateAction]::".$os_name." doesn't exist on ".$workerIP);
-                                        $tmp=array();
-                                        $tmp['Worker_Dest_IP'] = $workerIP;
-                                        $tmp['hypervisor'] = strtolower($os_hypervisor);
-                                        $tmp['os_imagename'] = $os_filename;
-                                        $deviceJsonToCopy = json_encode($tmp, 0, 4096);
-
-                                        $this->logger->debug("[ConfigWorkerController:updateAction]::OS to sync:",$tmp);
-                                        $this->logger->info("Send request to copy ".$tmp['os_imagename']." ".$tmp['hypervisor']." image from ".$first_available_workerIP." to ".$tmp['Worker_Dest_IP'],$tmp);
-                                        $this->bus->dispatch(
-                                            new InstanceActionMessage($deviceJsonToCopy, "", InstanceActionMessage::ACTION_COPY2WORKER_DEV), [
-                                                new AmqpStamp($first_available_workerIP, AMQP_NOPARAM, []),
-                                            ]
-                                        );
-                                    } else {
-                                        $this->logger->debug("[ConfigWorkerController:updateAction]::".$os_name." already exist on ".$workerIP);
-                                    }
-                                }
-                                else {
-                                    if (strtolower($os_hypervisor) === "qemu") {
-
-                                        if ( !is_null($os_filename) && !in_array($os_filename,$OS_already_exist_on_worker["qemu"]) 
-                                                && in_array($os_filename,$OS_already_exist_on_first_worker["qemu"])
-                                            ) {
-                                            // A filename exist for this OS (not an URL)
-                                            $tmp=array();
-                                            $tmp['Worker_Dest_IP'] = $workerIP;
-                                            $tmp['hypervisor'] = strtolower($os_hypervisor);
-                                            $tmp['os_imagename'] = $os_filename;
-
-                                            $localFilePath = $this->getParameter('image_directory') . '/' . $os_filename;
-                                            if (file_exists($localFilePath)) {
-                                                $this->logger->debug("[ConfigWorkerController:updateAction]::Send to all worker a message to copy from front the file ".$localFilePath);
-                                                $this->Files2WorkerManager->CopyFileToAllWorkers("image",$os_filename);
-                                            }
-                                            else {
-                                                // Copy from worker
-                                                $deviceJsonToCopy = json_encode($tmp, 0, 4096);
-                                                $this->logger->debug("[ConfigWorkerController:updateAction]::OS to sync from ".$first_available_workerIP." -> ".$tmp['Worker_Dest_IP'],$tmp);
-                                                $this->logger->info("Send request to copy ".$tmp['os_imagename']." ".$tmp['hypervisor']." from ".$first_available_workerIP." to ".$tmp['Worker_Dest_IP'],$tmp);
-                                                $this->bus->dispatch(
-                                                    new InstanceActionMessage($deviceJsonToCopy, "", InstanceActionMessage::ACTION_COPY2WORKER_DEV), [
-                                                    new AmqpStamp($first_available_workerIP, AMQP_NOPARAM, []),
-                                                    ]
-                                                );
-                                            }
-                                        }
-                                        else {
-                                            if (is_null($os_filename) && !is_null($os_url)) {
-                                                //It's an URL
-                                                $this->logger->debug("[ConfigWorkerController:updateAction]::This OS ".$os_name." is defined by an URL. No sync needed.");
-                                            }
-                                            elseif (in_array($os_filename, $OS_already_exist_on_worker["qemu"])) {
-                                                $this->logger->debug("[ConfigWorkerController:updateAction]::This OS ".$os_name." with file ".$os_filename." already exists on worker ".$workerIP);
-                                            }
-                                            else {
-                                                $this->logger->error("[ConfigWorkerController:updateAction]::This OS ".$os_name." with file ".$os_filename." is missing on the worker ".$workerIP);
-                                            }
-                                        }
-                                    }
-                                    else {
-                                        $this->logger->debug("[ConfigWorkerController:updateAction]::Hypervisor ".strtolower($os_hypervisor)." is included to all workers.");
-                                    }
-                                }
-                        }
-                    }
-                    else {
-                        $this->logger->info("One of the worker ".$workerIP." or ".$first_available_workerIP." is not online. Perhaps it's power off");
-                        $this->addFlash("danger", "This worker seems not to be online");
-                    }
-                }
-            }
-            else {
-                $this->logger->info("Worker ". $workerIP. " is offline");
-                $worker->setAvailable(0);
-                $error=true;
-            }
+        if (!is_array($data)) {
+            return $this->json(['message' => 'Invalid request payload.'], 400);
         }
 
-        $entityManager = $this->entityManager;
-        $entityManager->flush();
+        $worker = $this->configWorkerRepository->find($id);
+        if (!$worker) {
+            return $this->json(['message' => 'Worker not found.'], 404);
+        }
 
         if (isset($data['IPv4'])) {
+            $workerIP = $data['IPv4'];
+            $worker->setIPv4($workerIP);
+            $entityManager->persist($worker);
+            $entityManager->flush();
+
             $this->bindQueue($workerIP, $worker->getQueueName());
-        }
-        if (!$error)
+
             return $this->json($worker, 200, [], ['api_get_worker_config']);
-        else 
-            return $this->json($worker, 400, [], ['api_get_worker_config']);       
+        }
+
+        if (array_key_exists('available', $data)) {
+            $workerIP = $worker->getIPv4();
+            $available = filter_var($data['available'], FILTER_VALIDATE_BOOLEAN);
+
+            if ($available) {
+                if (!$this->checkWorkerAvailable($workerIP, $workerPort)) {
+                    $this->logger->warning("[ConfigWorkerController:updateAction]::Worker ".$workerIP." cannot be enabled because it is unreachable");
+
+                    return $this->json([
+                        'message' => 'Worker '.$workerIP.' is unreachable: cannot enable it.',
+                    ], 400);
+                }
+
+                $worker->setAvailable(true);
+                $entityManager->persist($worker);
+                $entityManager->flush();
+                $this->logger->info("State of worker ".$workerIP. " has been updated (Available).");
+
+                // La synchronisation worker -> worker est strictement
+                // nocturne (service remotelabz-files-sync.service) :
+                // on ne déclenche AUCUNE copie immédiate à
+                // l'activation d'un worker. On se contente de préparer
+                // le suivi worker_file pour que le job nocturne
+                // retrouve les fichiers manquants lors du prochain
+                // passage (inventaire /os).
+                try {
+                    $this->referenceFileManager->prepareWorkerForNightlySync($worker);
+                } catch (\Throwable $e) {
+                    $this->logger->error('[ConfigWorkerController:updateAction]::Could not prepare worker '.$workerIP.' for nightly sync: '.$e->getMessage());
+                }
+                $this->logger->info("[ConfigWorkerController:updateAction]::Worker ".$workerIP." enabled; missing reference files will be synced by the nightly files sync service");
+
+                return $this->json($worker, 200, [], ['api_get_worker_config']);
+            }
+
+            // Désactiver un worker doit rester possible même si son API HTTP
+            // est injoignable : c'est justement le cas où un administrateur
+            // doit pouvoir le sortir de la rotation.
+            $worker->setAvailable(false);
+            $entityManager->persist($worker);
+            $entityManager->flush();
+            $this->logger->info("State of worker ".$workerIP. " has been updated (Disable).");
+
+            return $this->json($worker, 200, [], ['api_get_worker_config']);
+        }
+
+        return $this->json(['message' => 'No supported field to update.'], 400);
     }
 
     
@@ -454,7 +382,7 @@ class ConfigWorkerController extends Controller
     }
 
     private function checkWorkerAvailable(string $workerIP, $workerPort) {
-        $client = new Client();
+        $client = new Client(['timeout' => 5]);
         $url = "http://".$workerIP.":".$workerPort."/os";
 
         try {

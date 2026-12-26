@@ -62,6 +62,13 @@
         {% if is_granted('IS_IMPERSONATOR') %}
           <a class="nav-link ms-2" href="{{ impersonation_exit_path(path('index') ) }}">Exit impersonation</a>
         {% endif %}
+        {% set updateStatus = update_status() %}
+        {% if is_granted('ROLE_ADMINISTRATOR') and updateStatus and updateStatus.update_available %}
+          <a class="badge text-bg-warning ms-2 text-decoration-none align-middle" href="{{ path('admin_update') }}"
+             data-bs-toggle="tooltip" data-bs-placement="bottom" title="{{ updateStatus.tooltip|default('Update available') }}">
+            {{ svg('arrow-up', 's12') }} Update available
+          </a>&nbsp;
+        {% endif %}
         {{ app.user.firstname }}
         <ul class="navbar-nav ms-lg-auto">
           <li class="nav-item d-sm-block profile-img dropdown">

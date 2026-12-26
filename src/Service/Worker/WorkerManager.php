@@ -29,7 +29,6 @@ class WorkerManager
 
     private $publicAddress;
     private $workerPort;
-    private $workerServer;
     private $logger;
     private $client;
     private $configWorkerRepository;
@@ -39,7 +38,6 @@ class WorkerManager
 
     public function __construct(
         string $publicAddress,
-        string $workerServer,
         string $workerPort,
         LoggerInterface $logger,
         ClientInterface $client,
@@ -49,7 +47,6 @@ class WorkerManager
         SystemdUnitClassifier $systemdUnitClassifier
     ) {
         $this->publicAddress = $publicAddress;
-        $this->workerServer = $workerServer;
         $this->workerPort = $workerPort;
         $this->logger = $logger;
         $this->client = $client;
@@ -63,7 +60,6 @@ class WorkerManager
     {
         $options = is_numeric($timeout) && $timeout > 0 ? ['timeout' => (float) $timeout] : [];
         $client = new Client($options);
-        //$workers = explode(',', $this->workerServer);
         $workers = $this->configWorkerRepository->findBy(["available" => true]);
         $usage = [];
         foreach($workers as $worker) {
@@ -85,7 +81,6 @@ class WorkerManager
     public function checkWorkersLightAction()
     {
         $client = new Client();
-        //$workers = explode(',', $this->workerServer);
         $workers = $this->configWorkerRepository->findBy(["available" => true]);
         $usage = [];
         foreach($workers as $worker) {

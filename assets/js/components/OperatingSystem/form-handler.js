@@ -413,6 +413,15 @@ export class OperatingSystemFormHandler {
     handleUpload() {
         if (!this.selectedFile) return;
 
+        // Pré-check côté client : au-delà de la limite serveur, PHP vide
+        // silencieusement la requête et l'utilisateur obtiendrait un
+        // "No file uploaded" incompréhensible. On bloque avant l'envoi.
+        const maxBytes = parseInt(this.fileInput?.dataset.maxBytes || '0', 10);
+        if (maxBytes > 0 && this.selectedFile.size > maxBytes) {
+            alert('File too large for the server limit (' + this.formatFileSize(maxBytes) + ').\nAsk an administrator to raise upload_max_filesize / post_max_size, or use a smaller file.');
+            return;
+        }
+
         this.showUploadProgress();
         this.setUploadButtonState(true, 'Uploading...');
 
@@ -436,7 +445,13 @@ export class OperatingSystemFormHandler {
         .catch(error => {
             this.hideUploadProgress();
             this.setUploadButtonState(false, 'Upload');
-            alert(error?.response?.data?.error || error.message || 'Unknown error');
+            // 413 = refus Apache (LimitRequestBody) : page HTML sans champ
+            // "error", message explicite pour l'utilisateur.
+            if (error?.response?.status === 413) {
+                alert('The server refused the file: it exceeds a server-side size limit (Apache LimitRequestBody or PHP).\nAn administrator can check the upload configuration with: php bin/console app:uploads:check');
+            } else {
+                alert(error?.response?.data?.error || error.message || 'Unknown error');
+            }
         });
     }
 

@@ -1469,7 +1469,7 @@ export class RemotelabzAPI {
         },
 
         /**
-         * Upload an image file (.qcow2, .img, .tar OVA) and get its temporary filename.
+         * Upload an image file (.qcow2, .img, .vmdk, .tar OVA) and get its temporary filename.
          * 
          * Implements POST `/api/images/upload`
          * 

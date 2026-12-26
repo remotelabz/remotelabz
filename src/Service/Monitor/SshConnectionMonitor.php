@@ -64,7 +64,9 @@ class SshConnectionMonitor implements ServiceMonitorInterface
                     'status' => null,
                     'disabled' => true,
                     'method' => null,
-                    'error' => null
+                    'error' => null,
+                    'sudo' => null,
+                    'sudo_error' => null
                 ];
                 continue;
             }
@@ -89,7 +91,9 @@ class SshConnectionMonitor implements ServiceMonitorInterface
                 return [
                     'status' => false,
                     'method' => null,
-                    'error' => 'Connection failed'
+                    'error' => 'Connection failed',
+                    'sudo' => null,
+                    'sudo_error' => null
                 ];
             }
 
@@ -98,11 +102,14 @@ class SshConnectionMonitor implements ServiceMonitorInterface
                 try {
                     if (@ssh2_auth_pubkey_file($connection, $this->sshUser, $this->publicKeyFile, $this->privateKeyFile)) {
                         $this->logger->info("SSH connection successful to {$host} using public key");
+                        $sudo = $this->testSudoCapability($host, $connection);
                         ssh2_disconnect($connection);
                         return [
                             'status' => true,
                             'method' => 'pubkey',
-                            'error' => null
+                            'error' => null,
+                            'sudo' => $sudo['ok'],
+                            'sudo_error' => $sudo['error']
                         ];
                     }
                 } catch (Exception $e) {
@@ -114,11 +121,14 @@ class SshConnectionMonitor implements ServiceMonitorInterface
             try {
                 if (@ssh2_auth_password($connection, $this->sshUser, $this->sshPassword)) {
                     $this->logger->info("SSH connection successful to {$host} using password");
+                    $sudo = $this->testSudoCapability($host, $connection);
                     ssh2_disconnect($connection);
                     return [
                         'status' => true,
                         'method' => 'password',
-                        'error' => null
+                        'error' => null,
+                        'sudo' => $sudo['ok'],
+                        'sudo_error' => $sudo['error']
                     ];
                 }
             } catch (Exception $e) {
@@ -129,7 +139,9 @@ class SshConnectionMonitor implements ServiceMonitorInterface
             return [
                 'status' => false,
                 'method' => null,
-                'error' => 'Authentication failed'
+                'error' => 'Authentication failed',
+                'sudo' => null,
+                'sudo_error' => null
             ];
 
         } catch (Exception $e) {
@@ -137,9 +149,52 @@ class SshConnectionMonitor implements ServiceMonitorInterface
             return [
                 'status' => false,
                 'method' => null,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
+                'sudo' => null,
+                'sudo_error' => null
             ];
         }
+    }
+
+    /**
+     * Vérifie que l'utilisateur SSH peut exécuter la commande du front
+     * (sudo systemctl sur remotelabz-worker) sans mot de passe.
+     * Sans règle NOPASSWD côté worker, sudo refuse (pas de TTY en ssh2_exec)
+     * et le résultat expose l'erreur pour la console admin.
+     *
+     * @param string   $host       IP du worker (pour les logs).
+     * @param resource $connection Une connexion SSH authentifiée (restée ouverte).
+     * @return array['ok' => bool, 'error' => ?string]
+     */
+    private function testSudoCapability(string $host, $connection): array
+    {
+        $stream = @ssh2_exec(
+            $connection,
+            'sudo -n systemctl status remotelabz-worker 2>&1; printf "__RC__:%s\n" "$?"'
+        );
+
+        if (!$stream) {
+            return ['ok' => false, 'error' => 'sudo check: unable to run remote command'];
+        }
+
+        stream_set_blocking($stream, true);
+        $output = trim((string) stream_get_contents($stream));
+        fclose($stream);
+
+        if (!preg_match('/__RC__:(\d+)\s*$/', $output, $matches)) {
+            return ['ok' => false, 'error' => 'sudo check: unable to determine exit code'];
+        }
+
+        $rc = (int) $matches[1];
+        // Codes de sortie systemctl : 0 (active), 3 (inactive), 4 (unité inconnue) => sudo fonctionnel
+        if (in_array($rc, [0, 3, 4], true)) {
+            return ['ok' => true, 'error' => null];
+        }
+
+        $error = $output !== '' ? $output : 'sudo check failed (rc '.$rc.')';
+        $this->logger->warning("Sudo capability check failed on {$host}: " . $error);
+
+        return ['ok' => false, 'error' => $error];
     }
 
     /**

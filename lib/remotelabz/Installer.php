@@ -197,6 +197,15 @@ class Installer
             throw new Exception("Error configuring Apache: " . $e->getMessage());
         }
 
+        // Step 7b: Configure PHP for large uploads
+        echo "📦 Configuring PHP upload limits... ";
+        try {
+            $this->configureUploadPhp();
+            echo "OK ✔️\n";
+        } catch (Exception $e) {
+            throw new Exception("Error configuring PHP upload limits: " . $e->getMessage());
+        }
+
         // Step 8: Create and enable RemoteLabz services
         echo "🔨 Creating RemoteLabz services... ";
         try {
@@ -210,6 +219,7 @@ class Installer
             $this->configureInstanceIpsTimerService();
             $this->configureGitVersionService();
             $this->configureGitVersionTimerService();
+            $this->configureFilesSyncService();
             echo "OK ✔️\n";
         } catch (Exception $e) {
             throw new Exception("Error configuring RemoteLabz services: " . $e->getMessage());
@@ -272,6 +282,23 @@ class Installer
             throw new Exception("Error configuring directory permissions: " . $e->getMessage());
         }
 
+        // Vérification finale de la configuration d'upload : une mauvaise
+        // configuration PHP/Apache doit être signalée MAINTENANT, pas au
+        // premier gros upload. Ne bloque pas l'installation (le moniteur
+        // périodique continuera de surveiller).
+        echo "🔍 Checking upload configuration... ";
+        $uploadCheckOutput = [];
+        $uploadCheckCode = 0;
+        exec('php ' . $this->installPath . '/bin/console app:uploads:check --no-alert 2>&1', $uploadCheckOutput, $uploadCheckCode);
+        $this->logger->debug("Upload check: " . implode("\n", $uploadCheckOutput));
+        if ($uploadCheckCode === 0) {
+            echo "OK ✔️\n";
+        } else {
+            echo "WARN ⚠️\n";
+            echo "   The upload configuration is NOT optimal (see `php bin/console app:uploads:check`).\n";
+            echo "   Large file uploads may fail until it is fixed.\n";
+        }
+
         echo "Done!\n";
         echo "RemoteLabz application is installed! 🔥\n";
         echo "You can test the connexion to the front before to install the worker\n";
@@ -296,7 +323,8 @@ class Installer
             'remotelabz-clean-notification.timer',
             'remotelabz-route-monitor.timer',
             'remotelabz-route-monitor.service',
-            'remotelabz-instance-ips.timer'
+            'remotelabz-instance-ips.timer',
+            'remotelabz-files-sync.service'
         ];
 
         foreach ($services as $service) {
@@ -477,6 +505,59 @@ class Installer
     }
 
     /**
+     * Installe la configuration PHP d'upload (config/php/99-remotelabz-upload.ini)
+     * dans le conf.d de TOUS les SAPI (apache2, fpm, cli) : contrairement à la
+     * modification de l'ini principal, un fichier de conf.d survivit aux mises à
+     * jour de paquets PHP et évite les regressions silencieuses des limites
+     * d'upload. Crée aussi le répertoire temporaire d'upload dédié.
+     */
+    private function configureUploadPhp()
+    {
+        chdir($this->installPath);
+
+        $iniSource = $this->installPath . '/config/php/99-remotelabz-upload.ini';
+        if (!is_file($iniSource)) {
+            throw new Exception("Missing PHP upload configuration: " . $iniSource);
+        }
+
+        // Répertoire temporaire d'upload dédié (hors /tmp) : il doit être sur
+        // le disque principal et survivre aux PrivateTmp.
+        $tmpDir = rtrim($this->installPath, '/') . '/var/upload-tmp';
+        if (!is_dir($tmpDir) && !@mkdir($tmpDir, 0755, true) && !is_dir($tmpDir)) {
+            throw new Exception('Could not create upload temp directory: ' . $tmpDir);
+        }
+        $this->rchown($tmpDir, 'www-data', 'www-data');
+
+        // L'ini du dépôt pointe sur /opt/remotelabz : on adapte le chemin du
+        // tmp dir au chemin réel d'installation.
+        $iniContent = str_replace(
+            '/opt/remotelabz/var/upload-tmp',
+            $tmpDir,
+            file_get_contents($iniSource)
+        );
+
+        // /etc/php/<version>/<sapi>/conf.d/ pour chaque SAPI installé.
+        $installed = 0;
+        foreach (glob('/etc/php/*/') ?: [] as $phpVersionDir) {
+            foreach (['apache2', 'fpm', 'cli'] as $sapi) {
+                $confDir = $phpVersionDir . $sapi . '/conf.d';
+                if (!is_dir($confDir)) {
+                    continue;
+                }
+                if (file_put_contents($confDir . '/99-remotelabz-upload.ini', $iniContent) !== false) {
+                    ++$installed;
+                    $this->logger->debug("Installed upload ini in " . $confDir);
+                }
+            }
+        }
+        if ($installed === 0) {
+            throw new Exception('No PHP SAPI conf.d directory found (expected /etc/php/*/apache2|fpm|cli/conf.d) — cannot install the upload limits');
+        }
+
+        $this->logger->info("PHP upload limits installed in $installed SAPI conf.d; temp dir: $tmpDir");
+    }
+
+    /**
      * Configure Yarn packages.
      */
     private function configureYarn()
@@ -623,6 +704,22 @@ class Installer
         $returnCode = symlink($this->installPath . '/bin/systemd/remotelabz-clean-notification.timer', '/etc/systemd/system/remotelabz-clean-notification.timer');
         if (!$returnCode) {
             throw new Exception("Could not symlink clean notification timer service.");
+        }
+    }
+
+    /**
+     * Synchronisation nocturne des fichiers de référence (service permanent,
+     * un passage par nuit à 03:00 : aucune timer ni cron).
+     */
+    private function configureFilesSyncService()
+    {
+        chdir($this->installPath);
+        if (file_exists('/etc/systemd/system/remotelabz-files-sync.service')) {
+            unlink('/etc/systemd/system/remotelabz-files-sync.service');
+        }
+        $returnCode = symlink($this->installPath . '/bin/systemd/remotelabz-files-sync.service', '/etc/systemd/system/remotelabz-files-sync.service');
+        if (!$returnCode) {
+            throw new Exception("Could not symlink files sync service.");
         }
     }
 

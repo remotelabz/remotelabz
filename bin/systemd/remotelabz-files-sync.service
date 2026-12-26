@@ -1,0 +1,21 @@
+[Unit]
+Description=RemoteLabz nightly reference files synchronization service
+After=network-online.target mysql.service rabbitmq-server.service remotelabz.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/remotelabz
+ExecStart=/usr/bin/php /opt/remotelabz/bin/console app:files:sync-service --no-interaction
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+Nice=10
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
