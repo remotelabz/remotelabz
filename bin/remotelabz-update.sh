@@ -4,6 +4,12 @@
 #fi;
 cd /opt/remotelabz
 
+# Le script est lance en root via sudo (interface Update ou CLI) : sans ces
+# variables, composer affiche un avertissement root et attend une confirmation
+# interactive ("Continue as root/super user [yes]?") puis desactive les plugins.
+export COMPOSER_ALLOW_SUPERUSER=1
+export COMPOSER_NO_INTERACTION=1
+
 # ---------------------------------------------------------------------------
 # Statut de la mise a jour, consulte par la page Update du front
 # (GET /admin/update/status). Fichier : /opt/remotelabz/var/update-status.json
@@ -105,7 +111,7 @@ fi
 if ! grep -qE 'DeviceInfoRequestMessage.{0,2}: +worker' "$MESSAGER_CFG"; then
     echo "ATTENTION: routage DeviceInfoRequestMessage absent de $MESSAGER_CFG, a ajouter manuellement sous \"routing:\""
 fi
-composer update
+composer update --no-interaction
 yarn exec update-browserslist-db
 yarn encore prod
 php bin/console doctrine:migrations:migrate -n

@@ -128,9 +128,8 @@ class UpdateRunner
         // le script démarre (quelques secondes).
         $this->writeLocalStatus('front', ['state' => 'running', 'started_at' => date('c')]);
 
-        $log = escapeshellarg($this->frontLog());
         $script = escapeshellarg($this->frontUpdateScript);
-        $cmd = sprintf('nohup sudo -n /bin/bash %s >> %s 2>&1 & disown', $script, $log);
+        $cmd = $this->timestampedLogCommand('sudo -n /bin/bash ' . $script, $this->frontLog());
 
         $process = new Process(['/bin/bash', '-c', $cmd]);
         $process->setTimeout(10);
@@ -162,13 +161,13 @@ class UpdateRunner
         }
 
         $dir = escapeshellarg($this->sshWorkerDirectory);
-        $command = sprintf(
-            'nohup sudo -n /bin/bash %s/bin/remotelabz-worker-update.sh >> %s/var/log/update.log 2>&1 & disown; '
-            . 'sleep 1; '
+        $command = $this->timestampedLogCommand(
+            'sudo -n /bin/bash ' . $dir . '/bin/remotelabz-worker-update.sh',
+            $this->sshWorkerDirectory . '/var/log/update.log'
+        )
+            . '; sleep 1; '
             . 'if pgrep -f remotelabz-worker-update.sh >/dev/null; then echo REMOTELABZ_UPDATE_STARTED; '
-            . 'else echo REMOTELABZ_UPDATE_FAILED; fi',
-            $dir, $dir
-        );
+            . 'else echo REMOTELABZ_UPDATE_FAILED; fi';
 
         $connection = $this->connectWorker($ip);
         if ($connection === false) {
@@ -203,10 +202,9 @@ class UpdateRunner
     {
         $status = $this->readLocalStatus();
         $front = $status['front'] ?? ['state' => 'idle'];
-        if ($front['state'] === 'running') {
-            // Le script peut avoir été tué sans avoir écrit son statut final.
-            $front['log_tail'] = $this->tailLocalLog($this->frontLog(), 10);
-        }
+        // Toujours renvoyer la fin du log (y compris après done/error) pour que
+        // la page puisse afficher le résultat et la cause d'un échec.
+        $front['log_tail'] = $this->tailLocalLog($this->frontLog(), 10);
 
         $workers = [];
         foreach ($this->getWorkerIps() as $ip => $available) {
@@ -285,6 +283,19 @@ class UpdateRunner
         $data = $this->readLocalStatus();
         $data[$key] = array_merge($data[$key] ?? [], $entry);
         file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
+    }
+
+    /**
+     * Construit une commande détachée dont chaque ligne de sortie est préfixée
+     * par un horodatage dans le fichier de log (utilisable pour front et worker).
+     */
+    private function timestampedLogCommand(string $command, string $logFile): string
+    {
+        $inner = $command . ' 2>&1 | while IFS= read -r line; do '
+            . 'printf \'%s %s\n\' "$(date \'+%Y-%m-%d %H:%M:%S\')" "$line"; '
+            . 'done >> ' . escapeshellarg($logFile) . ' 2>&1';
+
+        return 'nohup bash -c ' . escapeshellarg($inner) . ' >/dev/null 2>&1 & disown';
     }
 
     private function tailLocalLog(string $file, int $lines): string

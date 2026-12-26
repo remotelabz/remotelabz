@@ -21,11 +21,36 @@
         return [entry[0], entry[1]];
     }
 
-    function setFrontState(state, logTail) {
+    function renderFrontResult(front) {
+        var el = document.getElementById('front-result');
+        if (!el) return;
+        if (front.state === 'running') {
+            el.className = 'alert alert-warning';
+            el.textContent = 'Front update in progress…';
+        } else if (front.state === 'done') {
+            el.className = 'alert alert-success';
+            el.textContent = 'Front update completed successfully.';
+        } else if (front.state === 'error') {
+            el.className = 'alert alert-danger';
+            el.textContent = 'Front update failed'
+                + (front.exit_code !== undefined && front.exit_code !== null
+                    ? ' (exit code ' + front.exit_code + ')' : '')
+                + '. See the log below.';
+        } else {
+            el.style.display = 'none';
+            return;
+        }
+        el.style.display = '';
+    }
+
+    function setFrontState(front) {
+        var state = front.state;
+        var logTail = front.log_tail;
         var badge = stateBadge(state);
         var el = document.getElementById('front-state');
         el.className = 'badge ' + badge[0];
         el.textContent = badge[1];
+        renderFrontResult(front);
         if (logTail && state !== 'idle') {
             document.getElementById('front-log').textContent = logTail;
             document.getElementById('front-log-box').style.display = '';
@@ -71,7 +96,7 @@
     fetch(statusUrl, { headers: { 'Accept': 'application/json' } })
         .then(function (r) { return r.json(); })
         .then(function (data) {
-            setFrontState(data.front.front.state, data.front.front.log_tail);
+            setFrontState(data.front.front);
             for (var ip in data.front.workers) {
                 setWorkerState(ip, data.front.workers[ip].status.state, data.front.workers[ip].log_tail);
             }
@@ -86,7 +111,7 @@
         fetch(statusUrl, { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
             .then(function (data) {
-                setFrontState(data.front.front.state, data.front.front.log_tail);
+                setFrontState(data.front.front);
                 for (var ip in data.front.workers) {
                     setWorkerState(ip, data.front.workers[ip].status.state, data.front.workers[ip].log_tail);
                 }
