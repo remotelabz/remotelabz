@@ -28,6 +28,7 @@ class UpdateRunner
     private $logger;
     private $cache;
     private $projectDir;
+    private $frontUpdateScript;
     private $configWorkerRepository;
     private $remoteVersionService;
     private $sshUser;
@@ -41,6 +42,7 @@ class UpdateRunner
         LoggerInterface $logger,
         CacheInterface $cache,
         string $projectDir,
+        string $frontUpdateScript,
         ConfigWorkerRepository $configWorkerRepository,
         RemoteVersionService $remoteVersionService,
         string $sshUser,
@@ -53,6 +55,7 @@ class UpdateRunner
         $this->logger = $logger;
         $this->cache = $cache;
         $this->projectDir = $projectDir;
+        $this->frontUpdateScript = $frontUpdateScript;
         $this->configWorkerRepository = $configWorkerRepository;
         $this->remoteVersionService = $remoteVersionService;
         $this->sshUser = $sshUser;
@@ -111,13 +114,13 @@ class UpdateRunner
 
         // Pré-vérification sudo (sans exécuter) : message explicite si la
         // règle REMOTELABZ_UPDATE n'est pas installée sur le front.
-        $probe = new Process(['sudo', '-n', '-l', '/bin/bash', $this->projectDir . '/bin/remotelabz-update.sh']);
+        $probe = new Process(['sudo', '-n', '-l', '/bin/bash', $this->frontUpdateScript]);
         $probe->setTimeout(5);
         $probe->run();
         if (!$probe->isSuccessful()) {
             return ['ok' => false, 'message' =>
-                'Insufficient sudo rights: install the REMOTELABZ_UPDATE rule '
-                . '(see the deployment note in doc/update-available-indicator.md).'];
+                'Insufficient rights'
+                ];
         }
 
         // Écriture du statut « running » par le script lui-même ; on marque
@@ -126,7 +129,7 @@ class UpdateRunner
         $this->writeLocalStatus('front', ['state' => 'running', 'started_at' => date('c')]);
 
         $log = escapeshellarg($this->frontLog());
-        $script = escapeshellarg($this->projectDir . '/bin/remotelabz-update.sh');
+        $script = escapeshellarg($this->frontUpdateScript);
         $cmd = sprintf('nohup sudo -n /bin/bash %s >> %s 2>&1 & disown', $script, $log);
 
         $process = new Process(['/bin/bash', '-c', $cmd]);

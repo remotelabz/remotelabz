@@ -87,6 +87,12 @@ parameters:
     app.ssh.worker.port : '%env(string:SSH_USER_PORT)%'
     app.ssh.worker.directory : '%env(string:SSH_WORKER_DIRECTORY)%'
 
+    # Chemin du script de mise a jour du front tel qu'installe sur le serveur.
+    # Doit correspondre exactement a la regle sudoers REMOTELABZ_UPDATE
+    # (/bin/bash /opt/remotelabz/bin/remotelabz-update.sh) : sudo compare le
+    # chemin litteralement, sans resoudre les symlinks.
+    app.update.front_script: '/opt/remotelabz/bin/remotelabz-update.sh'
+
 services:
     # default configuration for services in *this* file
     _defaults:
@@ -563,6 +569,7 @@ services:
             $logger: '@monolog.logger'
             $cache: '@cache.app'
             $projectDir: '%kernel.project_dir%'
+            $frontUpdateScript: '%app.update.front_script%'
             $configWorkerRepository: '@App\Repository\ConfigWorkerRepository'
             $remoteVersionService: '@App\Service\RemoteVersionService'
             $sshUser: '%app.ssh.worker.user%'
