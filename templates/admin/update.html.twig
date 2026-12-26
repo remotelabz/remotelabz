@@ -6,7 +6,7 @@
 {% endblock %}
 
 {% block sidebar %}
-    {% set category = 'services' %}
+    {% set category = 'update' %}
     {{ parent() }}
 {% endblock %}
 
@@ -124,8 +124,8 @@
                         <button type="button" class="btn btn-success btn-sm"
                                 data-target="worker_{{ ip }}"
                                 data-worker-ip="{{ ip }}"
-                                {% if not (worker.available and worker.reachable and worker.update_available) %}disabled{% endif %}
-                                {% if front_blocked %}disabled title="{{ front_blocked_reason }}"{% endif %}>
+                                {% if not (worker.available and worker.reachable and worker.update_available) or frontBlocked %}disabled{% endif %}
+                                {% if frontBlocked %}title="{{ frontBlockedReason }}"{% endif %}>
                             {{ svg('arrow-up', 's12') }} Update
                         </button>
                     </td>
@@ -143,9 +143,9 @@
     </div>
 </div>
 
-{% if front_blocked and (status and status.front.update_available) %}
+{% if frontBlocked and (status and status.front.update_available) %}
     <div class="alert alert-warning" id="front-block-warning">
-        {{ front_blocked_reason }} : les boutons Update des workers sont désactivés tant que le front n'est pas à jour.
+        {{ frontBlockedReason }} : les boutons Update des workers sont désactivés tant que le front n'est pas à jour.
     </div>
 {% endif %}
 
