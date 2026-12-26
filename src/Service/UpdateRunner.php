@@ -106,7 +106,7 @@ class UpdateRunner
     {
         $status = $this->readLocalStatus();
         if (($status['front']['state'] ?? null) === 'running') {
-            return ['ok' => false, 'message' => 'Une mise à jour du front est déjà en cours.'];
+            return ['ok' => false, 'message' => 'A front update is already running.'];
         }
 
         // Pré-vérification sudo (sans exécuter) : message explicite si la
@@ -116,8 +116,8 @@ class UpdateRunner
         $probe->run();
         if (!$probe->isSuccessful()) {
             return ['ok' => false, 'message' =>
-                'Droits sudo insuffisants : installez la règle REMOTELABZ_UPDATE '
-                . '(voir la note de déploiement dans doc/update-available-indicator.md).'];
+                'Insufficient sudo rights: install the REMOTELABZ_UPDATE rule '
+                . '(see the deployment note in doc/update-available-indicator.md).'];
         }
 
         // Écriture du statut « running » par le script lui-même ; on marque
@@ -135,12 +135,12 @@ class UpdateRunner
 
         if (!$process->isSuccessful()) {
             $this->writeLocalStatus('front', ['state' => 'error', 'started_at' => date('c'), 'finished_at' => date('c'), 'exit_code' => -1]);
-            return ['ok' => false, 'message' => 'Impossible de lancer le processus de mise à jour du front.'];
+            return ['ok' => false, 'message' => 'Unable to launch the front update process.'];
         }
 
         $this->logger->info('[UpdateRunner:startFrontUpdate]::Front update launched');
 
-        return ['ok' => true, 'message' => 'Mise à jour du front lancée.'];
+        return ['ok' => true, 'message' => 'Front update launched.'];
     }
 
     /**
@@ -152,10 +152,10 @@ class UpdateRunner
     {
         $remote = $this->probeWorkerStatus($ip);
         if ($remote === null) {
-            return ['ok' => false, 'message' => sprintf('Worker %s injoignable en SSH.', $ip)];
+            return ['ok' => false, 'message' => sprintf('Worker %s unreachable over SSH.', $ip)];
         }
         if (($remote['status']['state'] ?? null) === 'running') {
-            return ['ok' => false, 'message' => sprintf('Une mise à jour du worker %s est déjà en cours.', $ip)];
+            return ['ok' => false, 'message' => sprintf('An update of worker %s is already running.', $ip)];
         }
 
         $dir = escapeshellarg($this->sshWorkerDirectory);
@@ -169,7 +169,7 @@ class UpdateRunner
 
         $connection = $this->connectWorker($ip);
         if ($connection === false) {
-            return ['ok' => false, 'message' => sprintf('Worker %s injoignable en SSH.', $ip)];
+            return ['ok' => false, 'message' => sprintf('Worker %s unreachable over SSH.', $ip)];
         }
 
         try {
@@ -181,14 +181,14 @@ class UpdateRunner
         if (str_contains($output, 'REMOTELABZ_UPDATE_STARTED')) {
             $this->logger->info('[UpdateRunner:startWorkerUpdate]::Worker update launched', ['worker' => $ip]);
 
-            return ['ok' => true, 'message' => sprintf('Mise à jour du worker %s lancée.', $ip)];
+            return ['ok' => true, 'message' => sprintf('Worker %s update launched.', $ip)];
         }
 
         $this->logger->error('[UpdateRunner:startWorkerUpdate]::Launch failed', ['worker' => $ip, 'output' => $output]);
 
         return ['ok' => false, 'message' =>
-            'Échec du lancement sur ' . $ip . ' : ' . trim($output)
-            . ' (règle sudoers REMOTELABZ_UPDATE à installer, voir doc/update-available-indicator.md)'];
+            'Launch failed on ' . $ip . ': ' . trim($output)
+            . ' (sudoers rule REMOTELABZ_UPDATE to install, see doc/update-available-indicator.md)'];
     }
 
     /**

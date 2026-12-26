@@ -49,8 +49,8 @@ class AdminUpdateController extends AbstractController
             'updateStatus' => $updateStatus,
             'frontBlocked' => $frontBlocked,
             'frontBlockedReason' => $frontUpdateRunning
-                ? 'Update du front en cours'
-                : 'Mettre à jour le front d\'abord',
+                ? 'Front update in progress'
+                : 'Update the front first',
         ]);
     }
 
@@ -74,7 +74,7 @@ class AdminUpdateController extends AbstractController
             $frontUpdateRunning = $this->updateRunner->getFrontUpdateState() === 'running';
             if ($frontUpdateAvailable || $frontUpdateRunning) {
                 return $this->redirectWithFlash('admin_update', 'warning',
-                    'Le front doit être mis à jour avant les workers.');
+                    'The front must be updated before the workers.');
             }
 
             $result = $this->updateRunner->startWorkerUpdate($ip);

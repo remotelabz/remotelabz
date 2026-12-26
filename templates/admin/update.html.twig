@@ -21,8 +21,8 @@
 
 {% if status is null %}
     <div class="alert alert-info">
-        Vérification de version non encore effectuée. Elle est lancée automatiquement
-        après votre connexion ; en attendant, les versions distantes ne sont pas connues.
+        Version check not performed yet. It is launched automatically after
+        login; in the meantime, remote versions are unknown.
     </div>
 {% endif %}
 
@@ -37,18 +37,18 @@
         <div class="card-body">
             <div class="row align-items-center">
                 <div class="col-md-4">
-                    <strong>Version courante</strong><br>
+                    <strong>Current version</strong><br>
                     <span id="front-current">
                         {{ status and status.front.current is not null ? status.front.current : versionData.version_file ~ ' (' ~ versionData.branch ~ ')' }}
                     </span>
                 </div>
                 <div class="col-md-3">
-                    <strong>Version disponible</strong><br>
-                    <span id="front-remote">{{ status and status.front.remote is not null ? status.front.remote : 'inconnue' }}</span>
+                    <strong>Available version</strong><br>
+                    <span id="front-remote">{{ status and status.front.remote is not null ? status.front.remote : 'unknown' }}</span>
                 </div>
                 <div class="col-md-2">
-                    <strong>Statut</strong><br>
-                    <span id="front-state" class="badge text-bg-secondary">inconnu</span>
+                    <strong>Status</strong><br>
+                    <span id="front-state" class="badge text-bg-secondary">unknown</span>
                 </div>
                 <div class="col-md-3 text-end">
                     <button type="button" class="btn btn-success" id="btn-update-front"
@@ -76,9 +76,9 @@
             <thead>
                 <tr>
                     <th>Worker</th>
-                    <th>Version courante</th>
-                    <th>Version disponible</th>
-                    <th>Statut</th>
+                    <th>Current version</th>
+                    <th>Available version</th>
+                    <th>Status</th>
                     <th class="text-end">Action</th>
                 </tr>
             </thead>
@@ -90,14 +90,14 @@
                         {% if worker.available %}
                             <span class="badge text-bg-success">active</span>
                         {% else %}
-                            <span class="badge text-bg-secondary">désactivé</span>
+                            <span class="badge text-bg-secondary">disabled</span>
                         {% endif %}
                     </td>
                     <td>
                         {% if worker.reachable %}
                             {{ worker.current }}
                         {% else %}
-                            <span class="text-muted">injoignable</span>
+                            <span class="text-muted">unreachable</span>
                         {% endif %}
                     </td>
                     <td>
@@ -110,13 +110,13 @@
                     <td>
                         {% if worker.available and worker.reachable %}
                             {% if worker.update_available %}
-                                <span class="badge text-bg-warning">update disponible</span>
+                                <span class="badge text-bg-warning">update available</span>
                             {% else %}
-                                <span class="badge text-bg-success">à jour</span>
+                                <span class="badge text-bg-success">up to date</span>
                             {% endif %}
                         {% else %}
                             <span class="badge text-bg-secondary">
-                                {{ worker.available ? 'injoignable' : 'désactivé' }}
+                                {{ worker.available ? 'unreachable' : 'disabled' }}
                             </span>
                         {% endif %}
                     </td>
@@ -132,7 +132,7 @@
                 </tr>
             {% else %}
                 <tr>
-                    <td colspan="5" class="text-center text-muted">Aucun worker configuré.</td>
+                    <td colspan="5" class="text-center text-muted">No worker configured.</td>
                 </tr>
             {% endfor %}
             </tbody>
@@ -145,27 +145,27 @@
 
 {% if frontBlocked and (status and status.front.update_available) %}
     <div class="alert alert-warning" id="front-block-warning">
-        {{ frontBlockedReason }} : les boutons Update des workers sont désactivés tant que le front n'est pas à jour.
+        {{ frontBlockedReason }}: the worker Update buttons are disabled until the front is up to date.
     </div>
 {% endif %}
 
-<!-- Modal de confirmation (uniquement au clic sur un bouton Update) -->
+<!-- Confirmation modal (only when clicking an Update button) -->
 <div class="modal fade" id="updateConfirmModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Confirmer la mise à jour</h5>
+                <h5 class="modal-title">Confirm update</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p id="updateConfirmText">Lancer la mise à jour ?</p>
+                <p id="updateConfirmText">Launch the update?</p>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                 <form method="post" action="{{ path('admin_update_start') }}" id="updateStartForm" class="d-inline">
                     <input type="hidden" name="_token" value="{{ csrf_token('admin_update_start') }}">
                     <input type="hidden" name="target" id="updateTarget" value="">
-                    <button type="submit" class="btn btn-success">Lancer la mise à jour</button>
+                    <button type="submit" class="btn btn-success">Launch update</button>
                 </form>
             </div>
         </div>
@@ -186,10 +186,10 @@
 
     function stateBadge(state) {
         var map = {
-            running: ['text-bg-warning', 'update en cours'],
-            done: ['text-bg-success', 'terminé'],
-            error: ['text-bg-danger', 'erreur'],
-            idle: ['text-bg-secondary', 'à jour / aucun lancement']
+            running: ['text-bg-warning', 'updating'],
+            done: ['text-bg-success', 'done'],
+            error: ['text-bg-danger', 'error'],
+            idle: ['text-bg-secondary', 'up to date / not started']
         };
         var entry = map[state] || map.idle;
         return [entry[0], entry[1]];
@@ -235,7 +235,7 @@
             var w = data.front.workers[btn.getAttribute('data-worker-ip')];
             var updatable = w && w.available && w.reachable && w.status.state !== 'running';
             btn.disabled = frontRunning || !updatable;
-            btn.title = frontRunning ? 'Mettre à jour le front d\'abord' : '';
+            btn.title = frontRunning ? 'Update the front first' : '';
         });
         document.getElementById('btn-update-front').disabled = frontRunning;
     }
@@ -294,14 +294,14 @@
             var target = btn.getAttribute('data-target');
             var text = document.getElementById('updateConfirmText');
             if (target === 'front') {
-                text.textContent = 'Lancer la mise à jour du front ? '
-                    + 'La page web sera indisponible pendant quelques minutes '
-                    + '(composer, migrations, redémarrage du service).';
+                text.textContent = 'Launch the front update? '
+                    + 'The web page will be unavailable for a few minutes '
+                    + '(composer, migrations, service restart).';
             } else {
                 var ip = btn.getAttribute('data-worker-ip');
-                text.textContent = 'Lancer la mise à jour du worker ' + ip + ' ? '
-                    + 'Les instances en cours ne seront pas redémarrées, '
-                    + 'seul le service remotelabz-worker sera relancé.';
+                text.textContent = 'Launch the update for worker ' + ip + '? '
+                    + 'Running instances will not be restarted, '
+                    + 'only the remotelabz-worker service will be restarted.';
             }
             document.getElementById('updateTarget').value = target;
             updateModal.show();
