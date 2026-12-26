@@ -36,6 +36,7 @@ Encore
     .addEntry('os-form-handler', './assets/js/components/OperatingSystem/form-handler.js')
     .addEntry('device-form-handler', './assets/js/components/device/device-form.js')
     .addEntry('site-message-form', './assets/js/site-message-form.js')
+    .addEntry('update', './assets/js/update.js')
 
     .splitEntryChunks()
     .enableStimulusBridge('./assets/controllers.json')
