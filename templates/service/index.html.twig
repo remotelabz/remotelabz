@@ -1,7 +1,7 @@
 {% extends 'dashboard.base.html.twig' %}
 
 {% block breadcrumbs %}
-    {%- set breadcrumbs = breadcrumbs|merge({ 'Services': path('services') }) -%}
+    {%- set breadcrumbs = breadcrumbs|merge({ 'RemoteLabz services': path('services') }) -%}
     {{ parent() }}
 {% endblock %}
 
@@ -13,13 +13,20 @@
 {% block wrapper %}
 <div class="content-title">
     <div class="content-title-infos">
-        <h1>Local Services</h1>
+        <h1>RemoteLabz services</h1>
     </div>
 </div>
+
+<div class="content-title">
+    <div class="content-title-infos">
+        <h2>Front</h2>
+    </div>
+</div>
+
 <div class="content-body">
     <div class="row">
         <div class="col">
-            <div class="card">
+            <div class="card mb-4">
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item">
                         <div class="d-flex align-items-center justify-content-between">
@@ -75,20 +82,8 @@
                         </div>
                     </li>
                 </ul>
-              </div>
-        </div>
-    </div>
-</div>
-
-<div class="content-title">
-    <div class="content-title-infos">
-        <h1>System Checks</h1>
-    </div>
-</div>
-<div class="content-body">
-    <div class="row">
-        <div class="col">
-            <div class="card">
+            </div>
+            <div class="card mb-4">
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item">
                         <div class="d-flex align-items-center justify-content-between">
@@ -168,63 +163,40 @@
                         </div>
                     </li>
                 </ul>
-              </div>
+            </div>
         </div>
     </div>
 </div>
+
+{% if frontStatus is defined and frontStatus %}
+    <div class="content-body">
+        <div class="row">
+            <div class="col">
+                {% include 'service/_host_status.html.twig' with {'status': frontStatus} %}
+            </div>
+        </div>
+    </div>
+{% endif %}
 
 <div class="content-title">
     <div class="content-title-infos">
-        <h1>Remote Services</h1>
+        <h2>Workers</h2>
     </div>
 </div>
-<div class="content-body">
-    <div class="row">
-        <div class="col">
-            <div class="card">
-                <ul class="list-group list-group-flush">
-                
-                {% if serviceStatus['remotelabz-worker'] is defined %}
 
-                    {% for key, status in serviceStatus['remotelabz-worker'] %}
-                        <li class="list-group-item">
-                            <div class="d-flex align-items-center justify-content-between">
-                                <span class="fw600">Worker Service: {{key}}
-                                {% if status is same as(true) %}
-                                        <i aria-hidden="true" data-hidden="true" class="fa fa-circle" style="color: green"></i>
-                                {% elseif status is same as(false) %}
-                                        <i aria-hidden="true" data-hidden="true" class="fa fa-circle" style="color: rgb(255, 0, 0)"></i>
-                                {% elseif status is same as('error') %}
-                                        Not available
-                                {% elseif status is same as('disabled') %}
-                                        <span class="badge text-bg-secondary">{{ 'Disabled'|trans }}</span>
-                                {% endif %}<br/>
-                                <i class="fa fa-info-circle text-info"></i> {{ 'Start all labs'|trans }}
-                                {% if workerErrors[key] is defined %}
-                                    <br/><small class="text-danger">{{ workerErrors[key]|length > 200 ? workerErrors[key]|slice(0, 200) ~ '…' : workerErrors[key] }}</small>
-                                {% endif %}
-                                </span>              
-                            
-                                <div class="float-right">
-                                {% if status is same as(true) %}
-                                    <a href="{{ path('stop_service', {'service': 'remotelabz-worker','ip':key }) }}" class="btn btn-danger">Stop</a>
-                                {% elseif status is same as(false) %}
-                                    <a href="{{ path('start_service', {'service': 'remotelabz-worker','ip':key}) }}" class="btn btn-success">Start</a>
-                                {% elseif status is same as('disabled') %}
-                                    <span class="badge text-bg-secondary">{{ 'Disabled'|trans }}</span>
-                                {% else %}
-                                    Not available
-                                {% endif %}
-                                </div>
-                            </div>
-                        </li>
-                    {% endfor %}
-                {% else %}
-                <li class="list-group-item">None</li>
-                {% endif %}
-                </ul>
-              </div>
+{% if workersSystemdStatus is empty %}
+    <div class="content-body">
+        <div class="alert alert-warning">No worker configured.</div>
+    </div>
+{% else %}
+    <div class="content-body">
+        <div class="row">
+            <div class="col">
+                {% for status in workersSystemdStatus %}
+                    {% include 'service/_host_status.html.twig' with {'status': status} %}
+                {% endfor %}
+            </div>
         </div>
     </div>
-</div>
+{% endif %}
 {% endblock %}

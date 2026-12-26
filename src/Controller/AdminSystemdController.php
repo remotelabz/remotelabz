@@ -58,7 +58,7 @@ class AdminSystemdController extends AbstractController
                 '' !== $error ? $error : 'systemctl returned an error.'
             ));
 
-            return $this->redirectToRoute('admin');
+            return $this->redirectToRoute('services');
         }
 
         $this->logger->info('[AdminSystemdController:control]::Systemd action completed', [
@@ -67,6 +67,6 @@ class AdminSystemdController extends AbstractController
         ]);
         $this->addFlash('success', sprintf('%s %s command completed.', $action, $unit));
 
-        return $this->redirectToRoute('admin');
+        return $this->redirectToRoute('services');
     }
 }

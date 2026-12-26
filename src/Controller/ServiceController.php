@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Service\Monitor\ServiceMonitorInterface;
 
+use App\Service\Monitor\MessengerConnectionMonitor;
 use App\Service\Monitor\MessageServiceMonitor;
 use App\Service\Monitor\ProxyServiceMonitor;
 use App\Service\Monitor\WorkerMessageServiceMonitor;
@@ -12,6 +13,7 @@ use App\Service\Monitor\RouterServiceMonitor;
 use App\Service\Monitor\SshConnectionMonitor;
 use App\Service\Monitor\CertificateMonitor;
 use App\Service\Network\RouteManagerService;
+use App\Service\System\FrontendStatus;
 use App\Service\Worker\WorkerManager;
 use App\Service\Proxy\ProxyManager;
 
@@ -153,7 +155,11 @@ class ServiceController extends Controller
     }
 
     #[Route(path: '/admin/services', name: 'services')]
-    public function index()
+    public function index(
+        WorkerManager $workerManager,
+        FrontendStatus $frontendStatus,
+        MessengerConnectionMonitor $messengerConnectionMonitor
+    )
     {
         $serviceStatus = [];
         $workerErrors = [];
@@ -258,10 +264,20 @@ class ServiceController extends Controller
             }
         }
 
+        $workersSystemdStatus = $workerManager->checkWorkersSystemdStatusAction();
+        $usages = ['front' => $frontendStatus->getUsage()];
+        foreach ($workerManager->checkWorkersAction(5) as $usage) {
+            $usages[$usage['worker']] = $usage;
+        }
+
         return $this->render('service/index.html.twig', [
             'serviceName' => $service::getServiceName(),
             'serviceStatus' => $serviceStatus,
             'workerErrors' => $workerErrors,
+            'frontStatus' => $frontendStatus->getStatus(),
+            'workersSystemdStatus' => $workersSystemdStatus,
+            'usages' => $usages,
+            'messengerStatus' => $messengerConnectionMonitor->getStatus(),
         ]); 
     }
 
