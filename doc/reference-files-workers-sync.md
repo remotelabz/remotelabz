@@ -136,7 +136,7 @@ pour les instances. La réplication existante utilise
               │ purge du fichier front                           │
               │ après acks workers disponibles                   │
               │                                                  │
-              │   chaque nuit à 03:00 (service)                  │
+              │   chaque nuit à 01:00/04:00 UTC (service)        │
               │   remotelabz-files-sync.service                  ▼
               │   ACTION_COPY2WORKER_DEV                 ┌──────────────────┐
               └────────────────────────────────────────► │ Worker B / C     │
@@ -581,12 +581,13 @@ Deux commandes Symfony s'appuient sur le même service `ReferenceFileSyncManager
 2. **`app:files:sync-service`** (`src/Command/SyncReferenceFilesServiceCommand.php`) :
    commande **longue durée** lancée par le service systemd
    `remotelabz-files-sync.service` (§ 8.1). Elle ne s'arrête pas après un run : elle
-   planifie elle-même le prochain passage nocturne (par défaut 03:00, fuseau horaire du
-   serveur/PHP), exécute `ReferenceFileSyncManager` une seule fois par nuit, puis attend
-   le lendemain. Elle gère proprement `SIGTERM`/`SIGINT`, journalise l'heure du prochain
-   passage et persiste la date du dernier run dans
-   `/opt/remotelabz/var/files-sync/last-run` (ou une table dédiée) pour ne pas rejouer
-   deux fois le même jour après un redémarrage.
+   planifie elle-même ses passages en **UTC** (créneaux 01:00 et 04:00, aucun run entre
+   06:00 et 20:00 UTC), exécute `ReferenceFileSyncManager`, gère proprement
+   `SIGTERM`/`SIGINT` et persiste l'état dans
+   `/opt/remotelabz/var/files-sync/state.json` ainsi que l'historique dans
+   `/opt/remotelabz/var/files-sync/history.jsonl` (affiché sur
+   `/admin/reference-files`). En cas d'avertissement/erreur, une alerte e-mail est
+   envoyée aux administrateurs.
 
 Prévoir un verrou exclusif (fichier `var/lock/reference-files-sync.lock` via
 `flock`/Symfony Lock) partagé par les deux commandes : si le service est en train de
@@ -868,20 +869,25 @@ ou un timer :
   - `Type=simple` : le processus reste actif en permanence et planifie lui-même son
     passage nocturne (pas de `.timer`, pas de fichier cron, pas de `CronNightlyCommand`).
   - `Restart=always` : en cas de crash ou de redémarrage du serveur, systemd relance le
-    service ; la date du dernier run est persistée dans
-    `/opt/remotelabz/var/files-sync/last-run` afin de garantir « une fois par jour ».
-  - **Règle de planification interne** :
-    - au démarrage, le service calcule la prochaine occurrence à **03:00** (fuseau
-      horaire du serveur/PHP ; 03:00 évite les traitements de 02:00 déjà existants) ;
-    - s'il démarre après 03:00 et avant la fin de la fenêtre nocturne (par défaut
-      07:00) alors qu'aucun run n'est enregistré pour la date du jour, il effectue le
-      run de rattrapage ; sinon il attend la prochaine occurrence à 03:00 ;
-    - la date du jour est écrite dans le fichier d'état avant le run : un redémarrage
-      le même jour ne relance pas un second run (sauf commande manuelle
-      `app:files:sync` ou suppression explicite de l'état par un administrateur) ;
-    - entre deux runs, le service dort par intervalles courts/ininterruptibles afin de
-      réagir proprement à `SIGTERM`/`SIGINT` ; il journalise l'heure de prochaine
-      exécution.
+    service ; l'état est persisté dans `/opt/remotelabz/var/files-sync/state.json` et
+    l'historique dans `/opt/remotelabz/var/files-sync/history.jsonl`.
+  - **Règle de planification interne (UTC)** :
+    - créneaux quotidiens à **01:00** et **04:00 UTC** ; le second sert de rattrapage
+      ou de nouvel essai si le premier n'a pas réussi ;
+    - **aucun run entre 06:00 et 20:00 UTC**, ni entre 20:00 et 01:00 UTC : si le
+      service démarre après 06:00 UTC il attend le lendemain 01:00 UTC ;
+    - un run n'est marqué réussi (`last_success_date`) qu'après un code de sortie
+      `EXIT_OK` ; en cas d'avertissement/erreur/verrou occupé, un nouvel essai est
+      tenté au créneau suivant (04:00 UTC) si la fenêtre 01:00–06:00 UTC est encore
+      ouverte ;
+    - un rattrapage immédiat est effectué au démarrage dans la fenêtre 01:00–06:00 UTC
+      si aucun run n'a réussi pour la date UTC du jour et qu'aucun essai n'a eu lieu
+      depuis le dernier créneau passé ;
+    - entre deux runs, le service dort par intervalles courts afin de réagir
+      proprement à `SIGTERM`/`SIGINT` ; il journalise l'heure de prochaine exécution ;
+    - en cas d'avertissement ou d'erreur, un e-mail d'alerte est envoyé aux
+      administrateurs (repli sur `CONTACT_MAIL`) et le run est visible dans le journal
+      de la page `/admin/reference-files`.
   - `After=... remotelabz.service` : le consumer front (`remotelabz.service`) doit tourner
     pour traiter les acquittements `InstanceStateMessage` pendant le run.
   - Durée d'un run : le service reste vivant après le run ; les timeouts par copie sont
@@ -1051,8 +1057,8 @@ ou un timer :
   est rattrapé au prochain run nocturne (vérifier `/os` avant/après).
 - `app:files:sync --dry-run` : plan cohérent, aucune modification.
 - `systemctl status remotelabz-files-sync.service` : service `active (running)`, et
-  journal indiquant la prochaine exécution quotidienne à 03:00 ; aucun `.timer` ni cron
-  associé.
+  journal indiquant le prochain créneau (01:00 ou 04:00 UTC, aucun run entre 06:00 et
+  20:00 UTC) ; aucun `.timer` ni cron associé.
 - Journaux : aucune copie worker → worker en dehors du service de synchronisation
   nocturne (journaux `InstanceManager:copy2worker`), et aucune erreur `STATE_ERROR`
   silencieuse.
@@ -1086,7 +1092,7 @@ ou un timer :
 - [ ] Désactivation des copies worker → worker hors nuit (`ConfigWorkerController`,
       `Sync2OS`) ; aucun autre chemin ne les déclenche.
 - [ ] Commandes `app:files:sync` (ponctuelle/dry-run) et `app:files:sync-service`
-      (service longue durée avec planification interne, état `last-run`, signaux,
+      (service longue durée avec planification interne, état `state.json`/`history.jsonl`, signaux,
       verrou) + unité systemd `remotelabz-files-sync.service` (`Type=simple`,
       `Restart=always`) + intégration Installer/README. **Aucun timer ni cron.**
 - [ ] Rapprochement du catalogue et inventaire `/os` intégré au service de synchro.

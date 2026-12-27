@@ -11,6 +11,8 @@ use App\Repository\OperatingSystemRepository;
 use App\Repository\ReferenceFileRepository;
 use App\Service\ReferenceFileManager;
 use App\Service\ReferenceFileSyncManager;
+use App\Service\ReferenceFileSyncSchedule;
+use App\Service\ReferenceFileSyncState;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,6 +37,7 @@ class ReferenceFileAdminController extends AbstractController
         private ReferenceFileRepository $referenceFileRepository,
         private ReferenceFileManager $referenceFileManager,
         private ReferenceFileSyncManager $referenceFileSyncManager,
+        private ReferenceFileSyncState $referenceFileSyncState,
         private LoggerInterface $logger
     ) {
     }
@@ -95,10 +98,37 @@ class ReferenceFileAdminController extends AbstractController
             );
         }
 
+        $syncState = $this->referenceFileSyncState->getState();
+        $lastAttemptAt = null;
+        if (!empty($syncState['last_attempt_at'])) {
+            try {
+                $lastAttemptAt = ReferenceFileSyncSchedule::ensureUtc(new \DateTimeImmutable((string) $syncState['last_attempt_at']));
+            } catch (\Throwable $e) {
+                $lastAttemptAt = null;
+            }
+        }
+        $now = ReferenceFileSyncSchedule::now();
+        $nextSyncRun = ReferenceFileSyncSchedule::nextActionTime(
+            $now,
+            $lastAttemptAt,
+            $syncState['last_success_date'] ?? null
+        );
+
         return $this->render('reference_file/admin_index.html.twig', [
             'files' => $files,
             'workers' => $workers,
             'checkedAt' => new \DateTimeImmutable(),
+            'syncState' => $syncState,
+            'syncHistory' => $this->referenceFileSyncState->getHistory(100),
+            'syncNextRun' => $nextSyncRun,
+            'syncSchedule' => [
+                'slots' => array_map(
+                    fn (int $hour) => sprintf('%02d:00', $hour),
+                    ReferenceFileSyncSchedule::SLOT_HOURS
+                ),
+                'blocked_start' => sprintf('%02d:00', ReferenceFileSyncSchedule::BLOCKED_START_HOUR),
+                'blocked_end' => sprintf('%02d:00', ReferenceFileSyncSchedule::BLOCKED_END_HOUR),
+            ],
         ]);
     }
 

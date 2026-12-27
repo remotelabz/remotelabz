@@ -23,7 +23,7 @@ et timers de RemoteLabz.
 | **Service** | `remotelabz-scheduled-actions.service` | Exécute `app:scheduled-actions:run` | Déclenché par le timer |
 | **Daemon** | `remotelabz.service` | Consommateur de messages (messenger) | En continu (démarrage) |
 | **Daemon** | `remotelabz-proxy.service` | Proxy de redirection | En continu (démarrage) |
-| **Daemon** | `remotelabz-files-sync.service` | Synchronisation nocturne des fichiers de référence (service permanent, 1 passage par nuit à 03:00, rattrapage jusqu'à 07:00) | En continu (démarrage), planification interne — **aucun timer ni cron** |
+| **Daemon** | `remotelabz-files-sync.service` | Synchronisation nocturne des fichiers de référence (service permanent, créneaux à 01:00 et 04:00 UTC, aucun run entre 06:00 et 20:00 UTC) | En continu (démarrage), planification interne — **aucun timer ni cron** |
 | **Service** | `remotelabz-update.service` | Met à jour le front (`bin/remotelabz-update.sh`), lancé en root hors du sandbox d'Apache | Déclenché ponctuellement par la page Update (`systemctl start`, sans activation au boot) |
 
 > **Important** : toutes les unités qui lancent `bin/console` s'exécutent
@@ -386,12 +386,22 @@ ExecStart=/usr/bin/php /opt/remotelabz/bin/console app:files:sync-service --no-i
 Service **permanent** qui assure la synchronisation worker → worker des
 fichiers de référence (images QEMU, ISO, templates LXC), **une fois par nuit**.
 - Exécute la commande longue durée `php bin/console app:files:sync-service`
-- Le processus ne s'arrête jamais : il planifie lui-même son passage
-  nocturne à **03:00** (fuseau du serveur/PHP), avec rattrapage jusqu'à
-  **07:00** s'il démarre en retard ; sinon il attend le lendemain
-- La date du dernier run est persistée dans
-  `/opt/remotelabz/var/files-sync/last-run` : un redémarrage le même jour ne
-  relance pas un second run (garantie « une fois par jour »)
+- Le processus ne s'arrête jamais : il planifie lui-même ses passages en
+  **UTC** à **01:00** puis **04:00** (le second sert de rattrapage/nouvel essai
+  si le premier n'a pas réussi). **Aucun run entre 06:00 et 20:00 UTC**, ni
+  entre 20:00 et 01:00 UTC : au-delà de 06:00 UTC il attend le créneau du
+  lendemain à 01:00 UTC
+- L'état est persisté dans `/opt/remotelabz/var/files-sync/state.json` (dernier
+  succès, dernier essai, dernier statut) et l'historique des runs dans
+  `/opt/remotelabz/var/files-sync/history.jsonl`. Un run n'est marqué réussi
+  qu'après un code de sortie `EXIT_OK` ; en cas d'avertissement/erreur, un
+  nouvel essai a lieu au créneau suivant (04:00 UTC) s'il est encore dans la
+  fenêtre
+- En cas d'avertissement ou d'erreur : log applicatif (`warning`/`error`),
+  entrée dans le journal et **e-mail d'alerte aux administrateurs**
+  (repli sur `CONTACT_MAIL` s'il n'y a aucun administrateur)
+- Le journal et l'état sont consultables sur la page
+  `/admin/reference-files` (section « Nightly synchronization »)
 - Gère proprement `SIGTERM`/`SIGINT` (fin des copies en vol, libération du
   verrou)
 - **Aucun timer systemd, aucun cron, aucune intégration dans

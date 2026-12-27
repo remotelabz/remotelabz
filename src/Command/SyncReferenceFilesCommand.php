@@ -61,7 +61,9 @@ class SyncReferenceFilesCommand extends Command
             'timeout' => null !== $timeout ? (int) $timeout : null,
         ]);
 
-        if (ReferenceFileSyncManager::EXIT_OK === $exitCode) {
+        if ($this->syncManager->wasLastRunLockBusy()) {
+            $io->warning('Un autre run de synchronisation est déjà en cours (verrou détenu) ; aucun second run lancé.');
+        } elseif (ReferenceFileSyncManager::EXIT_OK === $exitCode) {
             $io->success('Synchronisation terminée sans avertissement.');
         } elseif (ReferenceFileSyncManager::EXIT_WARNINGS === $exitCode) {
             $io->warning('Synchronisation terminée avec des avertissements (voir les logs : fichiers missing_everywhere, copies échouées, workers injoignables).');

@@ -2,7 +2,10 @@
 
 namespace App\Command;
 
+use App\Service\ReferenceFileSyncMailService;
 use App\Service\ReferenceFileSyncManager;
+use App\Service\ReferenceFileSyncSchedule;
+use App\Service\ReferenceFileSyncState;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -14,7 +17,7 @@ use Psr\Log\LoggerInterface;
 # Service permanent de synchronisation nocturne des fichiers de référence.
 # Lancé par l'unité systemd remotelabz-files-sync.service (Type=simple,
 # Restart=always) : le processus reste actif en permanence et planifie lui-même
-# son passage nocturne (03:00, rattrapage jusqu'à 07:00, une fois par jour).
+# ses passages en UTC (01:00 et 04:00, aucun run entre 06:00 et 20:00 UTC).
 #
 # php bin/console app:files:sync-service
 #
@@ -25,96 +28,82 @@ use Psr\Log\LoggerInterface;
 #[AsCommand('app:files:sync-service')]
 class SyncReferenceFilesServiceCommand extends Command
 {
-    /** Heure du passage nocturne quotidien (fuseau horaire du serveur/PHP). */
-    private const SCHEDULE_HOUR = 3;
-    /** Fin de la fenêtre de rattrapage : au-delà, on attend le lendemain. */
-    private const CATCHUP_END_HOUR = 7;
     /** Tranche de sommeil maximale (pour réagir vite aux signaux). */
     private const SLEEP_CHUNK_SECONDS = 1;
 
     private ReferenceFileSyncManager $syncManager;
+    private ReferenceFileSyncState $syncState;
+    private ReferenceFileSyncMailService $mailService;
     private LoggerInterface $logger;
     private bool $stopping = false;
 
-    public function __construct(ReferenceFileSyncManager $syncManager, LoggerInterface $logger)
-    {
+    public function __construct(
+        ReferenceFileSyncManager $syncManager,
+        ReferenceFileSyncState $syncState,
+        ReferenceFileSyncMailService $mailService,
+        LoggerInterface $logger
+    ) {
         parent::__construct();
         $this->syncManager = $syncManager;
+        $this->syncState = $syncState;
+        $this->mailService = $mailService;
         $this->logger = $logger;
     }
 
     protected function configure(): void
     {
-        $this->setDescription('Service permanent : synchronise les fichiers de référence une fois par nuit (03:00, rattrapage jusqu\'à 07:00)');
+        $this->setDescription('Service permanent : synchronise les fichiers de référence deux fois par nuit (01:00 et 04:00 UTC, aucun run entre 06:00 et 20:00 UTC)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $stateDirectory = $this->syncManager->getStateDirectory();
-        $this->ensureDirectory($stateDirectory);
+        $stateDirectory = $this->syncState->getStateDirectory();
+        $this->syncState->ensureDirectory();
 
         $this->installSignalHandlers();
 
+        $slots = implode(', ', array_map(
+            fn (int $hour) => sprintf('%02d:00', $hour),
+            ReferenceFileSyncSchedule::SLOT_HOURS
+        ));
+
         $io->title('Service de synchronisation nocturne des fichiers de référence');
         $io->text(sprintf(
-            'Planification : %02d:00 (rattrapage jusqu\'à %02d:00), état : %s/last-run',
-            self::SCHEDULE_HOUR,
-            self::CATCHUP_END_HOUR,
+            'Planification UTC : %s (aucun run de %02d:00 à %02d:00), état : %s/state.json, journal : %s/history.jsonl',
+            $slots,
+            ReferenceFileSyncSchedule::BLOCKED_START_HOUR,
+            ReferenceFileSyncSchedule::BLOCKED_END_HOUR,
+            $stateDirectory,
             $stateDirectory
         ));
         $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Service started', [
-            'schedule' => sprintf('%02d:00', self::SCHEDULE_HOUR),
-            'catchup_end' => sprintf('%02d:00', self::CATCHUP_END_HOUR),
+            'slots_utc' => $slots,
+            'blocked_start_utc' => sprintf('%02d:00', ReferenceFileSyncSchedule::BLOCKED_START_HOUR),
+            'blocked_end_utc' => sprintf('%02d:00', ReferenceFileSyncSchedule::BLOCKED_END_HOUR),
             'state_directory' => $stateDirectory,
         ]);
 
         while (!$this->stopping) {
-            $now = new \DateTime();
-            $lastRunDate = $this->readLastRunDate($stateDirectory);
-            $nextRun = $this->nextRunTime($now);
+            $now = ReferenceFileSyncSchedule::now();
+            $state = $this->syncState->getState();
+            $lastAttemptAt = $this->parseStateDate($state['last_attempt_at'] ?? null);
+            $lastSuccessDate = $state['last_success_date'] ?? null;
 
-            if ($now < $nextRun) {
-                $io->text(sprintf('Prochain passage : %s', $nextRun->format('Y-m-d H:i:s')));
-                $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Waiting for next run', [
-                    'next_run' => $nextRun->format('Y-m-d H:i:s'),
-                ]);
-                if (!$this->sleepUntil($nextRun)) {
-                    break;
-                }
+            if (ReferenceFileSyncSchedule::isRunDue($now, $lastAttemptAt, $lastSuccessDate)) {
+                $this->runNightly($now, $io);
                 continue;
             }
 
-            // Il est au moins l'heure du passage nocturne.
-            if ($this->shouldRunNow($now, $lastRunDate)) {
-                // La date est écrite AVANT le run : un redémarrage le même
-                // jour ne relance pas un second run.
-                $this->writeLastRunDate($stateDirectory, $now->format('Y-m-d'));
-                $io->text(sprintf('Démarrage du run nocturne (dernier run : %s)', $lastRunDate ?? 'jamais'));
-                $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Nightly run starting', [
-                    'last_run' => $lastRunDate,
-                ]);
-
-                $exitCode = $this->syncManager->run([
-                    'purge' => true,
-                ]);
-
-                $io->text(sprintf('Run nocturne terminé (code %d).', $exitCode));
-                $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Nightly run finished', [
-                    'exit_code' => $exitCode,
-                ]);
-            } else {
-                $reason = null !== $lastRunDate && $lastRunDate === $now->format('Y-m-d')
-                    ? 'déjà exécuté aujourd\'hui'
-                    : 'fenêtre de rattrapage dépassée';
-                $io->text(sprintf('Pas de run (%s) ; prochain passage : %s', $reason, $nextRun->format('Y-m-d H:i:s')));
-                $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Skipping run', [
-                    'reason' => $reason,
-                    'next_run' => $nextRun->format('Y-m-d H:i:s'),
-                ]);
-                if (!$this->sleepUntil($nextRun)) {
-                    break;
-                }
+            $nextRun = ReferenceFileSyncSchedule::nextActionTime($now, $lastAttemptAt, $lastSuccessDate);
+            $io->text(sprintf('Prochain passage : %s UTC', $nextRun->format('Y-m-d H:i:s')));
+            $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Waiting for next run', [
+                'next_run' => $nextRun->format(\DATE_ATOM),
+                'last_success_date' => $lastSuccessDate,
+                'last_attempt_at' => $lastAttemptAt?->format(\DATE_ATOM),
+            ]);
+            if (!$this->sleepUntil($nextRun)) {
+                break;
             }
         }
 
@@ -124,33 +113,110 @@ class SyncReferenceFilesServiceCommand extends Command
         return Command::SUCCESS;
     }
 
-    /**
-     * Prochaine occurrence à 03:00 (aujourd'hui si pas encore passée, sinon demain).
-     */
-    private function nextRunTime(\DateTime $now): \DateTime
+    private function runNightly(\DateTimeImmutable $now, SymfonyStyle $io): void
     {
-        $next = clone $now;
-        $next->setTime(self::SCHEDULE_HOUR, 0, 0);
-        if ($now >= $next) {
-            $next->modify('+1 day');
+        $startedAt = ReferenceFileSyncSchedule::ensureUtc($now);
+        $attemptDate = $startedAt->format('Y-m-d');
+        $exitCode = ReferenceFileSyncManager::EXIT_ERROR;
+        $status = ReferenceFileSyncState::STATUS_ERROR;
+        $error = null;
+        $summary = null;
+
+        $io->text(sprintf('Démarrage du run nocturne (%s UTC)', $startedAt->format('Y-m-d H:i:s')));
+        $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Nightly run starting', [
+            'attempt_date' => $attemptDate,
+            'started_at' => $startedAt->format(\DATE_ATOM),
+        ]);
+
+        try {
+            $exitCode = $this->syncManager->run([
+                'purge' => true,
+            ]);
+            $summary = $this->syncManager->getLastRunSummary();
+
+            if ($this->syncManager->wasLastRunLockBusy()) {
+                $status = ReferenceFileSyncState::STATUS_LOCKED;
+                $error = 'Another synchronization run is already in progress (lock held).';
+            } elseif (ReferenceFileSyncManager::EXIT_OK === $exitCode) {
+                $status = ReferenceFileSyncState::STATUS_SUCCESS;
+            } elseif (ReferenceFileSyncManager::EXIT_WARNINGS === $exitCode) {
+                $status = ReferenceFileSyncState::STATUS_WARNING;
+                $error = 'Run completed with warnings (failed copies, unreachable workers or files missing everywhere).';
+            } else {
+                $status = ReferenceFileSyncState::STATUS_ERROR;
+                $error = $this->syncManager->getLastRunError() ?? 'Run failed with an internal error.';
+            }
+        } catch (\Throwable $e) {
+            $exitCode = ReferenceFileSyncManager::EXIT_ERROR;
+            $status = ReferenceFileSyncState::STATUS_ERROR;
+            $error = $e->getMessage();
+            $summary = null;
+            $this->logger->error('[SyncReferenceFilesServiceCommand:runNightly]::Unhandled run exception', [
+                'error' => $e->getMessage(),
+                'class' => $e::class,
+            ]);
         }
 
-        return $next;
+        $finishedAt = ReferenceFileSyncSchedule::now();
+        $entry = $this->syncState->recordRunResult(
+            $attemptDate,
+            $startedAt,
+            $finishedAt,
+            $exitCode,
+            $status,
+            $summary,
+            $error
+        );
+
+        $io->text(sprintf('Run nocturne terminé (code %d, statut %s).', $exitCode, $status));
+        $this->logRunResult($entry, $summary, $error);
+
+        if (in_array($status, [ReferenceFileSyncState::STATUS_WARNING, ReferenceFileSyncState::STATUS_ERROR], true)) {
+            $this->mailService->sendRunFailureNotification($entry);
+        }
     }
 
     /**
-     * Rattrapage : on exécute si nous sommes dans la fenêtre nocturne
-     * (03:00 -> 07:00) et qu'aucun run n'est enregistré pour la date du jour.
+     * @param array<string, mixed>      $entry
+     * @param array<string, mixed>|null $summary
      */
-    private function shouldRunNow(\DateTime $now, ?string $lastRunDate): bool
+    private function logRunResult(array $entry, ?array $summary, ?string $error): void
     {
-        $windowEnd = clone $now;
-        $windowEnd->setTime(self::CATCHUP_END_HOUR, 0, 0);
-        if ($now > $windowEnd) {
-            return false;
+        $status = (string) ($entry['status'] ?? ReferenceFileSyncState::STATUS_ERROR);
+        $context = [
+            'attempt_date' => $entry['attempt_date'] ?? null,
+            'exit_code' => $entry['exit_code'] ?? null,
+            'status' => $status,
+            'duration_seconds' => $entry['duration_seconds'] ?? null,
+            'error' => $error,
+            'summary' => $summary,
+        ];
+
+        if (ReferenceFileSyncState::STATUS_SUCCESS === $status) {
+            $this->logger->info('[SyncReferenceFilesServiceCommand:execute]::Nightly run finished', $context);
+
+            return;
+        }
+        if (ReferenceFileSyncState::STATUS_WARNING === $status || ReferenceFileSyncState::STATUS_LOCKED === $status) {
+            $this->logger->warning('[SyncReferenceFilesServiceCommand:execute]::Nightly run finished with '.$status, $context);
+
+            return;
         }
 
-        return $lastRunDate !== $now->format('Y-m-d');
+        $this->logger->error('[SyncReferenceFilesServiceCommand:execute]::Nightly run failed', $context);
+    }
+
+    private function parseStateDate(mixed $value): ?\DateTimeImmutable
+    {
+        if (!is_string($value) || '' === trim($value)) {
+            return null;
+        }
+
+        try {
+            return ReferenceFileSyncSchedule::ensureUtc(new \DateTimeImmutable($value));
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     private function installSignalHandlers(): void
@@ -180,10 +246,10 @@ class SyncReferenceFilesServiceCommand extends Command
     /**
      * Dort jusqu'à $until par tranches courtes (réaction rapide aux signaux).
      */
-    private function sleepUntil(\DateTime $until): bool
+    private function sleepUntil(\DateTimeImmutable $until): bool
     {
         while (!$this->stopping) {
-            $now = new \DateTime();
+            $now = ReferenceFileSyncSchedule::now();
             if ($now >= $until) {
                 return true;
             }
@@ -191,39 +257,5 @@ class SyncReferenceFilesServiceCommand extends Command
         }
 
         return false;
-    }
-
-    private function readLastRunDate(string $stateDirectory): ?string
-    {
-        $file = $stateDirectory.'/last-run';
-        if (!is_file($file)) {
-            return null;
-        }
-        $content = trim((string) @file_get_contents($file));
-        if ('' === $content || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $content)) {
-            return null;
-        }
-
-        return $content;
-    }
-
-    private function writeLastRunDate(string $stateDirectory, string $date): void
-    {
-        $file = $stateDirectory.'/last-run';
-        if (false === @file_put_contents($file, $date.PHP_EOL, LOCK_EX)) {
-            $this->logger->error('[SyncReferenceFilesServiceCommand:writeLastRunDate]::Unable to write last-run state', [
-                'file' => $file,
-                'date' => $date,
-            ]);
-        }
-    }
-
-    private function ensureDirectory(string $directory): void
-    {
-        if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
-            $this->logger->error('[SyncReferenceFilesServiceCommand:ensureDirectory]::Cannot create state directory', [
-                'dir' => $directory,
-            ]);
-        }
     }
 }

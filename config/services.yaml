@@ -371,6 +371,15 @@ services:
             $stateDirectory: '%kernel.project_dir%/var/files-sync'
             $lockFile: '%kernel.project_dir%/var/lock/reference-files-sync.lock'
 
+    App\Service\ReferenceFileSyncState:
+        arguments:
+            $stateDirectory: '%kernel.project_dir%/var/files-sync'
+
+    App\Service\ReferenceFileSyncMailService:
+        arguments:
+            $contactMail: '%app.general.contact_mail%'
+            $mailSubject: '%env(resolve:MAIL_SUBJECT)%'
+
     App\Command\SyncReferenceFilesCommand:
         tags:
             - { name: 'console.command' }

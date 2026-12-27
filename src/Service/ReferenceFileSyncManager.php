@@ -74,6 +74,13 @@ class ReferenceFileSyncManager
     private $lockHandle = null;
     private bool $stopRequested = false;
 
+    /** Dernier run : le verrou était-il déjà tenu par un autre processus ? */
+    private bool $lastRunLockBusy = false;
+    /** @var array<string, mixed>|null Résumé du dernier run (pour le journal/les alertes). */
+    private ?array $lastRunSummary = null;
+    /** Message d'erreur du dernier run, le cas échéant. */
+    private ?string $lastRunError = null;
+
     /** Copies actives par source ('front' ou 'worker:<id>'). */
     private array $sourceLoad = [];
 
@@ -152,6 +159,24 @@ class ReferenceFileSyncManager
         return $this->stateDirectory;
     }
 
+    public function wasLastRunLockBusy(): bool
+    {
+        return $this->lastRunLockBusy;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getLastRunSummary(): ?array
+    {
+        return $this->lastRunSummary;
+    }
+
+    public function getLastRunError(): ?string
+    {
+        return $this->lastRunError;
+    }
+
     /**
      * Retrieves the current file inventory of a worker.
      *
@@ -185,7 +210,12 @@ class ReferenceFileSyncManager
         $copyTimeoutOverride = isset($options['timeout']) && null !== $options['timeout'] ? (int) $options['timeout'] : null;
         $orphanTtl = isset($options['orphanTtlSeconds']) ? (int) $options['orphanTtlSeconds'] : $this->orphanTtlSeconds;
 
+        $this->lastRunLockBusy = false;
+        $this->lastRunSummary = null;
+        $this->lastRunError = null;
+
         if (null !== $typeFilter && !in_array($typeFilter, ReferenceFileManager::ALLOWED_TYPES, true)) {
+            $this->lastRunError = 'Invalid type filter: '.$typeFilter;
             $this->logger->error('[ReferenceFileSyncManager:run]::Invalid type filter', ['type' => $typeFilter]);
 
             return self::EXIT_ERROR;
@@ -195,6 +225,7 @@ class ReferenceFileSyncManager
         $startedAt = microtime(true);
 
         if (!$this->acquireLock()) {
+            $this->lastRunLockBusy = true;
             $this->logger->info('[ReferenceFileSyncManager:run]::Lock already held by another run, skipping');
 
             return self::EXIT_OK;
@@ -231,6 +262,7 @@ class ReferenceFileSyncManager
 
             $duration = microtime(true) - $startedAt;
             $summary = $this->buildSummary($references, $targets, $inventory, $stats, $duration, $dryRun, $missingEverywhere, $presentCount);
+            $this->lastRunSummary = $summary;
 
             // 7. Codes et alertes.
             if (!empty($summary['missing_everywhere'])) {
@@ -273,6 +305,7 @@ class ReferenceFileSyncManager
 
             return $exitCode;
         } catch (\Throwable $e) {
+            $this->lastRunError = $e->getMessage();
             $this->logger->error('[ReferenceFileSyncManager:run]::Run failed', [
                 'error' => $e->getMessage(),
                 'class' => $e::class,

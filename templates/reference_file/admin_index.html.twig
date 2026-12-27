@@ -24,6 +24,146 @@
         <div class="alert alert-warning">No worker configured.</div>
     {% endif %}
 
+    {% set statusClasses = {
+        'success': 'text-bg-success',
+        'warning': 'text-bg-warning',
+        'error': 'text-bg-danger',
+        'locked': 'text-bg-secondary'
+    } %}
+
+    <div class="card mb-4">
+        <div class="card-header">
+            <strong>Nightly synchronization</strong>
+        </div>
+        <div class="card-body">
+            <p class="text-muted mb-3">
+                Scheduled runs (UTC): {{ syncSchedule.slots|join(', ') }}.
+                No synchronization between {{ syncSchedule.blocked_start }} and {{ syncSchedule.blocked_end }} UTC.
+            </p>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="text-muted small">Last successful run</div>
+                        {% if syncState.last_success_at %}
+                            {{ syncState.last_success_at|date('Y-m-d H:i:s', 'UTC') }} UTC
+                        {% else %}
+                            <span class="text-muted">Never</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="text-muted small">Last attempt</div>
+                        {% if syncState.last_attempt_at %}
+                            {{ syncState.last_attempt_at|date('Y-m-d H:i:s', 'UTC') }} UTC
+                            {% if syncState.last_status %}
+                                <br><span class="badge {{ statusClasses[syncState.last_status]|default('text-bg-secondary') }}">{{ syncState.last_status }}</span>
+                                {% if syncState.last_exit_code is not null %}
+                                    <span class="text-muted small">exit {{ syncState.last_exit_code }}</span>
+                                {% endif %}
+                            {% endif %}
+                        {% else %}
+                            <span class="text-muted">Never</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="text-muted small">Next scheduled action</div>
+                        {{ syncNextRun|date('Y-m-d H:i:s', 'UTC') }} UTC
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="border rounded p-2 h-100">
+                        <div class="text-muted small">Last message</div>
+                        {% if syncState.last_message %}
+                            <span class="text-danger">{{ syncState.last_message }}</span>
+                        {% else %}
+                            <span class="text-muted">-</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            {% if syncHistory is not empty %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Started (UTC)</th>
+                                <th>Status</th>
+                                <th>Exit</th>
+                                <th>Duration</th>
+                                <th>Summary</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for run in syncHistory %}
+                                <tr>
+                                    <td>{{ run.started_at|date('Y-m-d H:i:s', 'UTC') }}</td>
+                                    <td>
+                                        <span class="badge {{ statusClasses[run.status]|default('text-bg-secondary') }}">{{ run.status }}</span>
+                                    </td>
+                                    <td><code>{{ run.exit_code }}</code></td>
+                                    <td>{{ run.duration_seconds }}s</td>
+                                    <td>
+                                        {% if run.summary %}
+                                            Copies {{ run.summary.copies_ok|default(0) }}/{{ run.summary.copies_dispatched|default(0) }} OK,
+                                            failed {{ run.summary.copies_failed|default([])|length }},
+                                            unreachable {{ run.summary.unreachable_workers|default([])|length }},
+                                            missing {{ run.summary.missing_everywhere|default([])|length }}
+                                        {% else %}
+                                            <span class="text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if run.error %}
+                                            <span class="text-danger">{{ run.error }}</span>
+                                        {% endif %}
+                                        {% if run.summary and run.summary.copies_failed is defined and run.summary.copies_failed|length > 0 %}
+                                            <details class="small">
+                                                <summary>{{ run.summary.copies_failed|length }} failed copy/copies</summary>
+                                                <ul class="mb-0">
+                                                    {% for failure in run.summary.copies_failed %}
+                                                        <li>{{ failure }}</li>
+                                                    {% endfor %}
+                                                </ul>
+                                            </details>
+                                        {% endif %}
+                                        {% if run.summary and run.summary.unreachable_workers is defined and run.summary.unreachable_workers|length > 0 %}
+                                            <details class="small">
+                                                <summary>Unreachable workers</summary>
+                                                <ul class="mb-0">
+                                                    {% for worker in run.summary.unreachable_workers %}
+                                                        <li>{{ worker }}</li>
+                                                    {% endfor %}
+                                                </ul>
+                                            </details>
+                                        {% endif %}
+                                        {% if run.summary and run.summary.missing_everywhere is defined and run.summary.missing_everywhere|length > 0 %}
+                                            <details class="small">
+                                                <summary>Missing everywhere</summary>
+                                                <ul class="mb-0">
+                                                    {% for missing in run.summary.missing_everywhere %}
+                                                        <li>{{ missing.type|default('?') }}/{{ missing.filename|default('?') }}</li>
+                                                    {% endfor %}
+                                                </ul>
+                                            </details>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-muted mb-0">No synchronization run recorded yet.</p>
+            {% endif %}
+        </div>
+    </div>
+
     <div class="table-responsive">
         <table class="table table-sm table-striped align-middle">
             <thead>

@@ -1,0 +1,56 @@
+<html>
+    <body>
+        <p>
+            Hello,<br><br>
+            The nightly reference files synchronization finished with a <strong>{{ statusLabel }}</strong>.<br><br>
+            <ul>
+                <li><strong>Attempt date (UTC):</strong> {{ run.attempt_date|default('-') }}</li>
+                <li><strong>Started at:</strong> {{ run.started_at|default('-') }}</li>
+                <li><strong>Finished at:</strong> {{ run.finished_at|default('-') }}</li>
+                <li><strong>Duration:</strong> {{ run.duration_seconds|default(0) }}s</li>
+                <li><strong>Status:</strong> {{ status }}</li>
+                <li><strong>Exit code:</strong> {{ run.exit_code|default('-') }}</li>
+                {% if run.error %}<li><strong>Message:</strong> {{ run.error }}</li>{% endif %}
+            </ul>
+            {% if summary is not empty %}
+            <br>
+            <strong>Run summary:</strong>
+            <ul>
+                <li><strong>Workers:</strong> {{ summary.workers|default(0) }} (unreachable: {{ summary.unreachable_workers|default([])|length }})</li>
+                <li><strong>Reference files:</strong> {{ summary.files_total|default(0) }} (present: {{ summary.present|default(0) }})</li>
+                <li><strong>Copies:</strong> {{ summary.copies_ok|default(0) }}/{{ summary.copies_dispatched|default(0) }} OK, {{ summary.copies_failed|default([])|length }} failed</li>
+                <li><strong>Missing everywhere:</strong> {{ summary.missing_everywhere|default([])|length }}</li>
+                <li><strong>Purged from front:</strong> {{ summary.purged|default(0) }}, orphan uploads deleted: {{ summary.orphans_deleted|default(0) }}</li>
+            </ul>
+            {% if summary.unreachable_workers is defined and summary.unreachable_workers|length > 0 %}
+                <strong>Unreachable workers:</strong>
+                <ul>
+                    {% for worker in summary.unreachable_workers %}
+                        <li>{{ worker }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if summary.copies_failed is defined and summary.copies_failed|length > 0 %}
+                <strong>Failed copies:</strong>
+                <ul>
+                    {% for failure in summary.copies_failed %}
+                        <li>{{ failure }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if summary.missing_everywhere is defined and summary.missing_everywhere|length > 0 %}
+                <strong>Files missing everywhere:</strong>
+                <ul>
+                    {% for missing in summary.missing_everywhere %}
+                        <li>{{ missing.type|default('?') }}/{{ missing.filename|default('?') }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% endif %}
+            <br>
+            Detailed history is available on the administration page <code>{{ adminPath }}</code>.<br><br>
+            Regards,<br>
+            The RemoteLabz team.
+        </p>
+    </body>
+</html>
