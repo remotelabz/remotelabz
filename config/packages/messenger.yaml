@@ -1,5 +1,11 @@
 framework:
     messenger:
+        # Send failed messages to the "failed" transport instead of dropping them silently.
+        # The worker has no database, so the doctrine transport is not available : a
+        # dedicated AMQP exchange is used (fanout, because the failed envelope keeps the
+        # original AmqpStamp whose routing key is the worker IP).
+        # See docs/start-resync-state-started.md §5.4
+        failure_transport: failed
         transports:
             worker:
                 dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
@@ -8,15 +14,24 @@ framework:
                         name: worker
                         type: direct
                     queues:
+                        # Don't forget to restart the remotelabz service and clear Symfony cache
                         messages_worker1:
                             binding_keys: [192.168.11.132]
                         messages_worker2:
                             binding_keys: [192.168.11.133]
                 retry_strategy:
+                    # Backoff exponentiel pour absorber les pics de charge :
+                    # 5 s, puis 10 s, puis 20 s (plafonné à 60 s si max_retries augmente).
                     max_retries: 3
+                    # milliseconds delay
                     delay: 5000
-                    multiplier: 1
-                    max_delay: 0
+                    # causes the delay to be higher before each retry
+                    # e.g. 5 seconds delay, 10 seconds, 20 seconds
+                    multiplier: 2
+                    max_delay: 60000
+                    # override all of this with a service that
+                    # implements Symfony\Component\Messenger\Retry\RetryStrategyInterface
+                    # service: null
             front:
                 dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
                 options:
