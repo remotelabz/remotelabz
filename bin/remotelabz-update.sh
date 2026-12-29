@@ -69,10 +69,121 @@ write_update_status() {
     ' "$UPDATE_STATUS_FILE" "$state" "$exit_code" 2>/dev/null || true
 }
 
+# Extrait le bloc YAML `queues:` du transport worker (options.queues), qui
+# contient les IP / binding keys des workers propres au serveur.
+extract_worker_queues() {
+    local file="$1"
+    local out="$2"
+    awk '
+        function indent_of(s) { match(s, /^ */); return RLENGTH }
+        BEGIN { stage = 0; found = 0 }
+        {
+            line = $0
+            ind = indent_of(line)
+            blank = (line ~ /^[[:space:]]*$/)
+            if (stage == 0) {
+                if (line ~ /^ *transports:[[:space:]]*(#.*)?$/) { transports_indent = ind; stage = 1 }
+                next
+            }
+            if (stage == 1) {
+                if (!blank && ind <= transports_indent) { stage = 0 }
+                else if (!blank && ind > transports_indent && line ~ /^ *worker:[[:space:]]*(#.*)?$/) { worker_indent = ind; stage = 2 }
+                next
+            }
+            if (stage == 2) {
+                if (!blank && ind <= worker_indent) { stage = 0 }
+                else if (!blank && ind > worker_indent && line ~ /^ *options:[[:space:]]*(#.*)?$/) { options_indent = ind; stage = 3 }
+                next
+            }
+            if (stage == 3) {
+                if (!blank && ind <= options_indent) { stage = 0 }
+                else if (!blank && ind > options_indent && line ~ /^ *queues:[[:space:]]*(#.*)?$/) {
+                    queues_indent = ind
+                    print line
+                    found = 1
+                    stage = 4
+                }
+                next
+            }
+            if (stage == 4) {
+                if (blank || ind <= queues_indent) { exit 0 }
+                print line
+            }
+        }
+        END { if (!found) exit 3 }
+    ' "$file" > "$out"
+}
+
+# Remplace dans le nouveau messenger.yaml le bloc `queues:` du transport
+# worker par celui sauvegarde, en conservant tout le reste du nouveau fichier
+# (nouvelles options/routing issus de la mise a jour).
+replace_worker_queues() {
+    local target="$1"
+    local queues_file="$2"
+    local tmp
+    tmp=$(mktemp)
+    if ! awk -v savedfile="$queues_file" '
+        function indent_of(s) { match(s, /^ */); return RLENGTH }
+        BEGIN {
+            n = 0
+            while ((getline l < savedfile) > 0) { saved[++n] = l }
+            close(savedfile)
+            if (n == 0) { exit 4 }
+            stage = 0; skipping = 0; found = 0
+        }
+        {
+            line = $0
+            ind = indent_of(line)
+            blank = (line ~ /^[[:space:]]*$/)
+            if (skipping) {
+                if (blank || ind > queues_indent) { next }
+                skipping = 0
+            }
+            if (stage == 0) {
+                if (line ~ /^ *transports:[[:space:]]*(#.*)?$/) { transports_indent = ind; stage = 1 }
+                print line
+                next
+            }
+            if (stage == 1) {
+                if (!blank && ind <= transports_indent) { stage = 0 }
+                else if (!blank && ind > transports_indent && line ~ /^ *worker:[[:space:]]*(#.*)?$/) { worker_indent = ind; stage = 2 }
+                print line
+                next
+            }
+            if (stage == 2) {
+                if (!blank && ind <= worker_indent) { stage = 0 }
+                else if (!blank && ind > worker_indent && line ~ /^ *options:[[:space:]]*(#.*)?$/) { options_indent = ind; stage = 3 }
+                print line
+                next
+            }
+            if (stage == 3) {
+                if (!blank && ind <= options_indent) { stage = 0 }
+                else if (!blank && ind > options_indent && line ~ /^ *queues:[[:space:]]*(#.*)?$/) {
+                    for (i = 1; i <= n; i++) print saved[i]
+                    queues_indent = ind
+                    skipping = 1
+                    found = 1
+                    next
+                }
+                print line
+                next
+            }
+            print line
+        }
+        END { if (!found) exit 5 }
+    ' "$target" > "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    cat "$tmp" > "$target"
+    rm -f "$tmp"
+}
+
 restore_local_files() {
     if [ -f "$HOME/messenger.yaml" ]; then
         mv "$HOME/messenger.yaml" /opt/remotelabz/config/packages/messenger.yaml || true
     fi
+    rm -f "$HOME/messenger-queues.yaml" || true
     if [ -f "$HOME/web_profiler.yaml" ]; then
         mv "$HOME/web_profiler.yaml" /opt/remotelabz/config/packages/dev/web_profiler.yaml || true
     fi
@@ -95,6 +206,10 @@ trap on_exit EXIT
 write_update_status "running"
 # ---------------------------------------------------------------------------
 mv /opt/remotelabz/config/packages/messenger.yaml ~/
+if ! extract_worker_queues "$HOME/messenger.yaml" "$HOME/messenger-queues.yaml"; then
+    echo "ERROR: unable to extract the queues section from $HOME/messenger.yaml"
+    exit 1
+fi
 git restore /opt/remotelabz/config/packages/messenger.yaml
 mv /opt/remotelabz/config/packages/dev/web_profiler.yaml ~/
 git restore /opt/remotelabz/config/packages/dev/web_profiler.yaml
@@ -131,12 +246,20 @@ else
 fi
 
 git pull
-mv ~/messenger.yaml /opt/remotelabz/config/packages/messenger.yaml
+# On ne restaure que la section queues (IP/binding keys des workers) dans le
+# nouveau messenger.yaml issu de git : les autres parametres developpes entre
+# temps sont conserves.
+if ! replace_worker_queues /opt/remotelabz/config/packages/messenger.yaml "$HOME/messenger-queues.yaml"; then
+    echo "ERROR: unable to restore the queues section into /opt/remotelabz/config/packages/messenger.yaml"
+    exit 1
+fi
+echo "Section queues de messenger.yaml conservee depuis la configuration locale."
+rm -f "$HOME/messenger.yaml" "$HOME/messenger-queues.yaml"
 mv ~/web_profiler.yaml /opt/remotelabz/config/packages/dev/web_profiler.yaml
 mv ~/yarn.lock /opt/remotelabz/yarn.lock
-# Le messenger.yaml local est conserve pendant la mise a jour : on s'assure que
-# le routage de SecurityMessage (topologie des labs partages) y figure bien,
-# sinon le front ne peut plus diffuser vers les workers.
+# On s'assure que le routage de SecurityMessage (topologie des labs partages)
+# figure bien dans le nouveau messenger.yaml, sinon le front ne peut plus
+# diffuser vers les workers.
 MESSAGER_CFG=/opt/remotelabz/config/packages/messenger.yaml
 if ! grep -q 'SecurityMessage: worker' "$MESSAGER_CFG"; then
     sed -i '/^[[:space:]]*routing:$/a\            Remotelabz\\Message\\Message\\SecurityMessage: worker' "$MESSAGER_CFG"

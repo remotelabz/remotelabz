@@ -1,0 +1,44 @@
+[remotelabz-profiler]
+enabled  = true
+port     = 80,443,8443
+protocol = tcp
+filter   = remotelabz-haproxy
+logpath  = /var/log/haproxy.log
+maxretry = 1
+findtime = 3600
+bantime  = 86400
+bantime.increment = true
+bantime.factor = 2
+bantime.maxtime = 604800
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8
+action   = %(action_mwl)s
+
+[remotelabz-web]
+enabled  = true
+port     = 80,443,8443
+protocol = tcp
+filter   = remotelabz-web
+logpath  = /var/log/apache2/remotelabz-ssl-access.log
+maxretry = 1
+findtime = 3600
+bantime  = 3600
+bantime.increment = true
+bantime.factor = 2
+bantime.maxtime = 604800
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8
+action   = %(action_mwl)s
+
+[remotelabz-auth]
+enabled  = true
+port     = 80,443,8443
+protocol = tcp
+filter   = remotelabz-auth
+logpath  = /var/log/apache2/remotelabz-ssl-access.log
+maxretry = 5
+findtime = 300
+bantime  = 3600
+bantime.increment = true
+bantime.factor = 2
+bantime.maxtime = 604800
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8
+action   = %(action_mwl)s

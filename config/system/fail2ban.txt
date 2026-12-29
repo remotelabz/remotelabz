@@ -1,19 +1,34 @@
-Créez /etc/fail2ban/filter.d/apache-login-flood.conf :
-[Definition]
-failregex = ^<HOST> -.*"POST /signin HTTP/\d\.\d" (200|302) \d+
-failregex = ^<HOST> -.*"(POST /signin|GET /login) HTTP/\d\.\d" \d{3} \d+
-ignoreregex =
+# Fail2Ban pour RemoteLabz
 
-Dans /etc/fail2ban/jail.local
-[apache-login-flood]
-enabled  = true
-port     = http,https
-filter   = apache-login-flood
-logpath  = /var/log/apache2/remotelabz-ssl-access.log
-maxretry = 5
-findtime = 60
-bantime  = 3600
-bantime.increment = true
-bantime.factor = 2
-bantime.maxtime = 604800
-action   = %(action_mwl)s
+Les filtres et jails versionnés se trouvent dans `config/system/fail2ban/` :
+
+- `filter.d/remotelabz-haproxy.conf` : détection des requêtes `/_profiler`,
+  `/_wdt` et `/server-status` refusées par HAProxy (journal `/var/log/haproxy.log`).
+  Jail `remotelabz-profiler`, bannissement immédiat (`maxretry = 1`), 24 h puis
+  progressif jusqu'à 7 jours.
+- `filter.d/remotelabz-web.conf` : scans web (profiler, `.env`/`.git` et fichiers
+  sensibles, reconnaissance API/framework, webshells PHP/WordPress, LFI et path
+  traversal, payloads d'exploit, méthodes WebDAV). Jail `remotelabz-web`,
+  bannissement immédiat, 1 h puis progressif.
+- `filter.d/remotelabz-auth.conf` : tentatives POST sur les endpoints
+  d'authentification (`/login`, `/signin`, `/api/account/auth/form`, `/api/auth`).
+  Jail `remotelabz-auth`, seuil de 5 échecs en 5 minutes (pour limiter les faux
+  positifs derrière un NAT), 1 h puis progressif.
+
+Les IP internes (`127.0.0.1/8`, `::1`, `10.0.0.0/8`) et l'IP d'administration
+(à ajouter) sont exclues des jails. Le backend `nftables` fourni par Debian
+est conservé (`banaction = nftables`).
+
+Déploiement manuel :
+
+```sh
+install -d /etc/fail2ban/filter.d /etc/fail2ban/jail.d
+install -m 644 config/system/fail2ban/filter.d/*.conf /etc/fail2ban/filter.d/
+install -m 644 config/system/fail2ban/jail.d/*.local /etc/fail2ban/jail.d/
+fail2ban-client -t
+systemctl restart fail2ban
+fail2ban-client status
+```
+
+Le script `bin/install.sh` déploie automatiquement ces fichiers lors d'une
+installation ou d'une mise à jour.
