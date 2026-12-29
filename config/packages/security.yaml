@@ -40,9 +40,12 @@ security:
                 success_handler:          App\Security\AuthenticationSuccessHandler
                 failure_handler:          lexik_jwt_authentication.handler.authentication_failure
 
-        refresh:
-            pattern:  ^/api/auth/refresh
-            stateless: true
+        # SECURITY FIX (C3): the "refresh" firewall (Gesdinet JWT refresh
+        # tokens) has been removed together with the bundle — the refresh
+        # endpoint was never functional (no authenticator) and the
+        # refresh_tokens table no longer exists (dropped by migration
+        # Version20251004072943). Keeping the bundle was an unmanaged
+        # plaintext credential store.
 
         # SECURITY FIX (M11): /api/doc is no longer public; it falls under
         # the "api" firewall below (JWT required).

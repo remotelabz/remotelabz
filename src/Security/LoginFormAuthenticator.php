@@ -17,7 +17,6 @@ use Symfony\Component\Security\Http\Util\TargetPathTrait;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
 use Symfony\Component\Security\Core\Exception\DisabledException;
-use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\InvalidCsrfTokenException;
@@ -62,10 +61,6 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
     /** @var \Psr\Cache\CacheItemPoolInterface */
     private $cache;
 
-    /**
-     * @var RefreshTokenManagerInterface
-     */
-    protected $refreshTokenManager;
     private $config;
     protected $maintenance;
     private $urlGenerator;
@@ -77,7 +72,6 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
      * @param CsrfTokenManagerInterface $csrfTokenManager
      * @param UserPasswordHasherInterface $passwordHasher
      * @param JWTTokenManagerInterface $JWTManager
-     * @param RefreshTokenManagerInterface $refreshTokenManager
      * @param ContainerBagInterface $config
      * @param UrlGeneratorInterface $urlGenerator
      * @param bool $maintenance
@@ -93,7 +87,6 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         CsrfTokenManagerInterface $csrfTokenManager,
         UserPasswordHasherInterface $passwordHasher,
         JWTTokenManagerInterface $JWTManager,
-        RefreshTokenManagerInterface $refreshTokenManager,
         ContainerBagInterface $config,
         UrlGeneratorInterface $urlGenerator,
         bool $maintenance,
@@ -108,7 +101,6 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         $this->csrfTokenManager = $csrfTokenManager;
         $this->passwordHasher = $passwordHasher;
         $this->JWTManager = $JWTManager;
-        $this->refreshTokenManager = $refreshTokenManager;
         $this->config = $config;
         $this->urlGenerator = $urlGenerator;
         $this->maintenance=$maintenance;
@@ -173,7 +165,6 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
             $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + self::JWT_COOKIE_TTL);
 
             $response->headers->setCookie($jwtTokenCookie);
-            // $response->headers->setCookie(Cookie::create('rt', $this->createRefreshToken($user)));
             $user->setLastActivity(new DateTime());
             $this->entityManager->persist($user);
             $this->entityManager->flush();
@@ -316,20 +307,4 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         }
         return $refUrl;
     }
-
-
-    /*protected function createRefreshToken($user)
-    {
-        $valid = new \DateTime('now');
-        $valid->add(new \DateInterval('P3D'));
-
-        $refreshToken = $this->refreshTokenManager->create();
-        $refreshToken->setUsername($user->getEmail());
-        $refreshToken->setRefreshToken();
-        $refreshToken->setValid($valid);
-
-        $this->refreshTokenManager->save($refreshToken);
-
-        return $refreshToken->getRefreshToken();
-    }*/
 }

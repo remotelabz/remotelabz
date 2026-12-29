@@ -16,7 +16,6 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Http\Util\TargetPathTrait;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
-use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\DisabledException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
@@ -50,10 +49,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
     private $JWTManager;
     public const LOGIN_ROUTE = 'code_login';
 
-    /**
-     * @var RefreshTokenManagerInterface
-     */
-    protected $refreshTokenManager;
     private $config;
     private $urlGenerator;
     private $loginNotificationService;
@@ -66,7 +61,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
      * @param CsrfTokenManagerInterface $csrfTokenManager
      * @param UserPasswordHasherInterface $passwordHasher
      * @param JWTTokenManagerInterface $JWTManager
-     * @param RefreshTokenManagerInterface $refreshTokenManager
      * @param ContainerBagInterface $config
      * @param UrlGeneratorInterface $urlGenerator
      * @param LoginNotificationService $loginNotificationService
@@ -80,7 +74,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
         CsrfTokenManagerInterface $csrfTokenManager,
         UserPasswordHasherInterface $passwordHasher,
         JWTTokenManagerInterface $JWTManager,
-        RefreshTokenManagerInterface $refreshTokenManager,
         ContainerBagInterface $config,
         UrlGeneratorInterface $urlGenerator,
         LoginNotificationService $loginNotificationService,
@@ -91,7 +84,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
         $this->csrfTokenManager = $csrfTokenManager;
         $this->passwordHasher = $passwordHasher;
         $this->JWTManager = $JWTManager;
-        $this->refreshTokenManager = $refreshTokenManager;
         $this->config = $config;
         $this->urlGenerator = $urlGenerator;
         $this->loginNotificationService = $loginNotificationService;
