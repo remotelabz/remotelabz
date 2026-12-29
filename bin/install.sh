@@ -1031,6 +1031,14 @@ final_configuration() {
         a2ensite 200-remotelabz-ssl.conf 2>/dev/null || true
     fi
 
+    # Configure Fail2Ban filters and jails
+    if [ -d "$REMOTELABZ_PATH/config/system/fail2ban" ]; then
+        print_info "Configuring Fail2Ban..."
+        install -d /etc/fail2ban/filter.d /etc/fail2ban/jail.d
+        install -m 644 "$REMOTELABZ_PATH"/config/system/fail2ban/filter.d/*.conf /etc/fail2ban/filter.d/
+        install -m 644 "$REMOTELABZ_PATH"/config/system/fail2ban/jail.d/*.local /etc/fail2ban/jail.d/
+    fi
+
 	# Configure SSH for the front
 	if [ ! -d /home/remotelabz/.ssh ]; then
         print_info "Configuring SSH directory..."
@@ -1048,6 +1056,10 @@ final_configuration() {
     print_info "Restarting services..."
     systemctl restart apache2
     systemctl restart haproxy
+
+    if [ -d /etc/fail2ban ] && systemctl is-enabled --quiet fail2ban 2>/dev/null; then
+        systemctl restart fail2ban
+    fi
     
     if systemctl is-active --quiet remotelabz-proxy; then
         systemctl restart remotelabz-proxy.service
