@@ -40,13 +40,15 @@ security:
                 success_handler:          App\Security\AuthenticationSuccessHandler
                 failure_handler:          lexik_jwt_authentication.handler.authentication_failure
 
-        refresh:
-            pattern:  ^/api/auth/refresh
-            stateless: true
+        # SECURITY FIX (C3): the "refresh" firewall (Gesdinet JWT refresh
+        # tokens) has been removed together with the bundle — the refresh
+        # endpoint was never functional (no authenticator) and the
+        # refresh_tokens table no longer exists (dropped by migration
+        # Version20251004072943). Keeping the bundle was an unmanaged
+        # plaintext credential store.
 
-        api_doc:
-            pattern:   ^/api/doc
-            security: false
+        # SECURITY FIX (M11): /api/doc is no longer public; it falls under
+        # the "api" firewall below (JWT required).
 
         api:
             pattern:   ^/api
@@ -58,9 +60,9 @@ security:
             pattern: ^/(_(profiler|wdt)|css|images|js)/
             security: false
 
-        profile_picture:
-            pattern: ^/users/\d+/picture
-            security: false
+        # SECURITY FIX (H11): the public "profile_picture" firewall was
+        # removed — /users/{id}/picture now requires authentication (ROLE_USER
+        # via the default firewall) instead of being open to anonymous access.
 
         default:
             provider: all_users
@@ -91,7 +93,10 @@ security:
         - { path: ^/password, roles: PUBLIC_ACCESS }
         - { path: ^/api/auth, roles: PUBLIC_ACCESS }
         - { path: ^/profile/vpn, roles: ['ROLE_USER', 'ROLE_GUEST'] }
-        - { path: ^/api, roles: PUBLIC_ACCESS, ips: [127.0.0.1, '%env(IP_ADDRESS)%'] }
+        # SECURITY FIX (M5): unauthenticated API access is now limited to
+        # loopback only (the former IP_ADDRESS rule let anyone presenting the
+        # front-end's IP on the LAN bypass authentication entirely).
+        - { path: ^/api, roles: PUBLIC_ACCESS, ips: [127.0.0.1, '::1'] }
         - { path: ^/api, roles: IS_AUTHENTICATED_FULLY }
         - { path: ^/labs/guest/[1-9]*, roles: ['ROLE_GUEST'] }
         - { path: '^/labs/\d+/subject/\d+', roles: ['ROLE_USER', 'ROLE_GUEST'] }

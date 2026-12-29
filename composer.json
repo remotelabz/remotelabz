@@ -14,7 +14,6 @@
         "doctrine/orm": ">=3.5",
         "friendsofsymfony/jsrouting-bundle": "^3.0",
         "friendsofsymfony/rest-bundle": "^3.0",
-        "gesdinet/jwt-refresh-token-bundle": "^1.4",
         "guzzlehttp/guzzle": "^7.0",
         "jms/serializer-bundle": "^5.5",
         "knplabs/knp-paginator-bundle": "^6.9",

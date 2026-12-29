@@ -55,6 +55,10 @@ class JitsiCallController extends Controller
             throw new NotFoundHttpException();
         }
 
+        // SECURITY FIX (H8): only the lab author, group members and
+        // administrators may start a call of this lab/group.
+        $this->assertCanAccessCall($lab, $group);
+
         $jitsiCall = $labInstance->getJitsiCall();
 
         if ($jitsiCall->isStarted()) {
@@ -92,6 +96,11 @@ class JitsiCallController extends Controller
             throw new NotFoundHttpException();
         }
 
+        // SECURITY FIX (H8): only the lab author, group members and
+        // administrators may join (and therefore obtain a signed URL for)
+        // a call of this lab/group.
+        $this->assertCanAccessCall($lab, $group);
+
         if (!$labInstance->getJitsiCall()->isStarted()) {
             throw new AccessDeniedHttpException();
         }
@@ -104,5 +113,31 @@ class JitsiCallController extends Controller
         $url = $jitsiJWTCreator->getToken($name, $email, $group->getName(), $lab->getName());
 
         return $this->json($url, 200, []);
+    }
+
+    /**
+     * SECURITY FIX (H8): shared authorization check for Jitsi calls.
+     * Access is granted to administrators, the lab author and members of
+     * the group the call belongs to.
+     */
+    private function assertCanAccessCall(\App\Entity\Lab $lab, \App\Entity\Group $group): void
+    {
+        $user = $this->getUser();
+
+        if (null === $user) {
+            throw new AccessDeniedHttpException();
+        }
+
+        if ($user instanceof \App\Entity\User && $user->isAdministrator()) {
+            return;
+        }
+        if ($lab->getAuthor() === $user) {
+            return;
+        }
+        if ($user instanceof \App\Entity\User && $user->isMemberOf($group)) {
+            return;
+        }
+
+        throw new AccessDeniedHttpException();
     }
 }

@@ -341,11 +341,17 @@ class ConfigWorkerController extends Controller
     private function queueExists($queueName) {
         //$this->logger->debug("Test if ". $queueName. " exist.");
 
-        $command = "rabbitmqadmin list queues name | grep \"$queueName\"";
-        $output = shell_exec($command);
-    
-        // Vérifie si la sortie contient le nom de la queue
-        return strpos($output, $queueName) !== false;
+        // SECURITY FIX (L1): use the Process component (argument array)
+        // instead of a shell one-liner — a crafted queue name containing
+        // shell metacharacters (e.g. "$(...)") could not be executed.
+        $process = new Process(['rabbitmqadmin', 'list', 'queues', 'name']);
+        $process->setTimeout(30);
+        $process->run();
+
+        // Vérifie si la sortie contient le nom de la queue (correspondance exacte).
+        $names = array_filter(array_map('trim', explode("\n", (string) $process->getOutput())));
+
+        return in_array($queueName, $names, true);
     }
 
     

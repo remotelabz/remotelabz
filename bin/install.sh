@@ -918,6 +918,10 @@ EOF
     print_info "Securing Apache configuration..."
     sed -i "s/ServerTokens OS/ServerTokens Prod/g" /etc/apache2/conf-enabled/security.conf
     sed -i "s/ServerSignature On/ServerSignature Off/g" /etc/apache2/conf-enabled/security.conf
+    # Éviter le niveau debug par défaut (volume de logs et coût disque).
+    if [ -f /etc/apache2/apache2.conf ]; then
+        sed -i -E 's/^LogLevel .*/LogLevel warn/' /etc/apache2/apache2.conf
+    fi
     
     print_info "SSL configuration completed! ✅"
 }
@@ -1020,13 +1024,30 @@ final_configuration() {
         rm -f /etc/apache2/ports.conf
         ln -sf $REMOTELABZ_PATH/config/apache/ports.conf /etc/apache2/ports.conf
     fi
-    
-    # Update Apache configuration with server name
-    if [ -f /etc/apache2/sites-available/100-remotelabz.conf ]; then
-        sed -i "s/ServerName localhost/ServerName ${PUBLIC_ADDRESS}/g" /etc/apache2/sites-available/100-remotelabz.conf
+
+    # Déployer/mettre à jour les vhosts et la protection des fichiers sensibles
+    # (le dépôt fait foi ; Installer.php les copie aussi lors de l'installation).
+    if [ -f "$REMOTELABZ_PATH/config/apache/100-remotelabz.conf" ]; then
+        install -m 644 "$REMOTELABZ_PATH/config/apache/100-remotelabz.conf" /etc/apache2/sites-available/100-remotelabz.conf
     fi
-    
-    # Enable SSL site if exists
+    if [ -f "$REMOTELABZ_PATH/config/apache/200-remotelabz-ssl.conf" ]; then
+        install -m 644 "$REMOTELABZ_PATH/config/apache/200-remotelabz-ssl.conf" /etc/apache2/sites-available/200-remotelabz-ssl.conf
+    fi
+    if [ -f "$REMOTELABZ_PATH/config/apache/remotelabz-git.conf" ]; then
+        install -m 644 "$REMOTELABZ_PATH/config/apache/remotelabz-git.conf" /etc/apache2/conf-enabled/remotelabz-git.conf
+    fi
+
+    # Update Apache configuration with server name
+    for _vhost in /etc/apache2/sites-available/100-remotelabz.conf /etc/apache2/sites-available/200-remotelabz-ssl.conf; do
+        if [ -f "$_vhost" ] && [ -n "${PUBLIC_ADDRESS:-}" ]; then
+            sed -i "s/ServerName localhost/ServerName ${PUBLIC_ADDRESS}/g" "$_vhost"
+        fi
+    done
+
+    # Enable sites if exists
+    if [ -f /etc/apache2/sites-available/100-remotelabz.conf ]; then
+        a2ensite 100-remotelabz.conf 2>/dev/null || true
+    fi
     if [ -f /etc/apache2/sites-available/200-remotelabz-ssl.conf ]; then
         a2ensite 200-remotelabz-ssl.conf 2>/dev/null || true
     fi

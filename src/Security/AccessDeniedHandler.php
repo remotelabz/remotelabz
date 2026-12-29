@@ -37,11 +37,16 @@ class AccessDeniedHandler implements AccessDeniedHandlerInterface
 
     public function handle(Request $request, AccessDeniedException $accessDeniedException): ?Response
     {
-        
-        $this->logger->info("Exception AccessDeniedHandler, request :".$request->query->get('GET'));
-        
-        if ($this->security->getUser()->hasRole('ROLE_GUEST')) {
-            return new RedirectResponse($this->router->generate('show_lab_to_guest', ['id'=> $this->security->getUser()->getLab()->getId()]));
+        // SECURITY FIX (L3): log the actual request URI (the previous
+        // `$request->query->get('GET')` was a no-op) and guard against an
+        // anonymous token — `getUser()` can be null, which used to throw a
+        // null-deref (500) instead of a clean 403 redirect.
+        $this->logger->info('Exception AccessDeniedHandler, request: ' . $request->getRequestUri());
+
+        $user = $this->security->getUser();
+        // Only guest (invitation-code) users have a lab to redirect back to.
+        if (null !== $user && $user instanceof \App\Entity\InvitationCode && null !== $user->getLab()) {
+            return new RedirectResponse($this->router->generate('show_lab_to_guest', ['id'=> $user->getLab()->getId()]));
         }
         return new RedirectResponse('/');
     }

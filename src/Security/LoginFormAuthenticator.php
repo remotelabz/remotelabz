@@ -17,7 +17,6 @@ use Symfony\Component\Security\Http\Util\TargetPathTrait;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
 use Symfony\Component\Security\Core\Exception\DisabledException;
-use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\InvalidCsrfTokenException;
@@ -47,13 +46,21 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
     private $passwordHasher;
     private $JWTManager;
     public const LOGIN_ROUTE = 'login';
+    /**
+     * SECURITY FIX (M12): the bearer JWT cookie lifetime must match the JWT
+     * token TTL (config/packages/lexik_jwt_authentication.yaml: 3600 s).
+     */
+    public const JWT_COOKIE_TTL = 3600;
+    /**
+     * SECURITY FIX (M1): brute-force throttling for the form login.
+     */
+    public const MAX_LOGIN_ATTEMPTS = 5;
+    public const LOGIN_THROTTLE_WINDOW = 900; // 15 minutes
     private $logger;
     private $loginNotificationService;
+    /** @var \Psr\Cache\CacheItemPoolInterface */
+    private $cache;
 
-    /**
-     * @var RefreshTokenManagerInterface
-     */
-    protected $refreshTokenManager;
     private $config;
     protected $maintenance;
     private $urlGenerator;
@@ -65,7 +72,6 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
      * @param CsrfTokenManagerInterface $csrfTokenManager
      * @param UserPasswordHasherInterface $passwordHasher
      * @param JWTTokenManagerInterface $JWTManager
-     * @param RefreshTokenManagerInterface $refreshTokenManager
      * @param ContainerBagInterface $config
      * @param UrlGeneratorInterface $urlGenerator
      * @param bool $maintenance
@@ -81,12 +87,13 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         CsrfTokenManagerInterface $csrfTokenManager,
         UserPasswordHasherInterface $passwordHasher,
         JWTTokenManagerInterface $JWTManager,
-        RefreshTokenManagerInterface $refreshTokenManager,
         ContainerBagInterface $config,
         UrlGeneratorInterface $urlGenerator,
         bool $maintenance,
         LoggerInterface $logger,
-        LoginNotificationService $loginNotificationService
+        LoginNotificationService $loginNotificationService,
+        // SECURITY FIX (M1): cache used for the login brute-force throttle.
+        \Psr\Cache\CacheItemPoolInterface $cache
 
     ) {
         $this->entityManager = $entityManager;
@@ -94,10 +101,10 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         $this->csrfTokenManager = $csrfTokenManager;
         $this->passwordHasher = $passwordHasher;
         $this->JWTManager = $JWTManager;
-        $this->refreshTokenManager = $refreshTokenManager;
         $this->config = $config;
         $this->urlGenerator = $urlGenerator;
         $this->maintenance=$maintenance;
+        $this->cache = $cache;
         $this->logger = $logger;
         $this->loginNotificationService = $loginNotificationService;
     }
@@ -113,10 +120,15 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
 
         $request->getSession()->set(Security::LAST_USERNAME, $email);
 
+        // SECURITY FIX (M1): throttle repeated failed logins per client IP.
+        $this->assertLoginNotThrottled($request);
+
         $user = $this->entityManager->getRepository(User::class)->findOneBy(['email' => $email]);
 
         if ($user && !$user->isEnabled()) {
-            throw new CustomUserMessageAuthenticationException('Your account has been blocked.');
+            // SECURITY FIX (M1): generic message — a distinct "blocked" error
+            // lets an attacker enumerate disabled accounts.
+            throw new CustomUserMessageAuthenticationException('Invalid credentials.');
         }
 
         return new Passport(
@@ -136,16 +148,23 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         }*/
 
         $response = new RedirectResponse('/');
-        $user = $this->entityManager->getRepository(User::class)->findOneBy(['email' => $request->get('email')]);
+        // SECURITY FIX (C1): never re-look-up the user from request data
+        // ($request->get() reads the query string first, which allowed an
+        // attacker to mint a JWT for another account via ?email=victim).
+        // Use the authenticated token instead.
+        $user = $token->getUser();
+        if (!$user instanceof User) {
+            $response->setTargetUrl($this->router->generate('login'));
+            return $response;
+        }
         $this->logger->info("Authentification : Email: ".$user->getEmail()." Roles :",$user->getRoles());
 
         if ( ($this->maintenance && in_array('ROLE_SUPER_ADMINISTRATOR',$user->getRoles())) || !$this->maintenance ) {
             $jwtToken = $this->JWTManager->create($user);
             $now = new DateTime();
-            $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + 24 * 3600);
+            $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + self::JWT_COOKIE_TTL);
 
             $response->headers->setCookie($jwtTokenCookie);
-            // $response->headers->setCookie(Cookie::create('rt', $this->createRefreshToken($user)));
             $user->setLastActivity(new DateTime());
             $this->entityManager->persist($user);
             $this->entityManager->flush();
@@ -166,10 +185,17 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
                 'x_forwarded_for' => $request->server->get('HTTP_X_FORWARDED_FOR', 'unknown'),
             ]);
             $this->loginNotificationService->logLogin($user->getEmail(), $user->getFirstName(), $user->getLastName(), $ip, $userAgent, 'form');
-            $this->loginNotificationService->sendNotificationEmail($user->getEmail(), $user->getFirstName(), $ip, $userAgent, 'form', new DateTime());
+            // SECURITY FIX (M8): apply the notification throttle so repeated
+            // logins do not spam the user and third-party IP services
+            // (at most one notification e-mail per hour).
+            if ($this->loginNotificationService->shouldSendEmail($user, 'form', new DateTime('-1 hour'))) {
+                $this->loginNotificationService->sendNotificationEmail($user->getEmail(), $user->getFirstName(), $ip, $userAgent, 'form', new DateTime());
+            }
 
-            if ($request->query->has('ref_url')) {
-                $response->setTargetUrl(urldecode($request->query->get('ref_url')));
+            // SECURITY FIX (M2): only accept relative, same-origin redirect
+            // targets (no scheme, no protocol-relative "//host").
+            if ($request->query->has('ref_url') && null !== ($safeRef = $this->sanitizeRefUrl($request->query->get('ref_url'), $request))) {
+                $response->setTargetUrl($safeRef);
             } else if ($targetPath = $this->getTargetPath($request->getSession(), $firewallName)) {
                 $response->setTargetUrl($targetPath);
             } else {
@@ -207,19 +233,78 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
         return $this->urlGenerator->generate(self::LOGIN_ROUTE);
     }
 
-
-    /*protected function createRefreshToken($user)
+    /**
+     * SECURITY FIX (M1): record the failure (throttle counter) and redirect
+     * back to the login page, keeping the standard session error message.
+     */
+    public function onAuthenticationFailure(Request $request, AuthenticationException $exception): Response
     {
-        $valid = new \DateTime('now');
-        $valid->add(new \DateInterval('P3D'));
+        if ($request->hasSession()) {
+            $request->getSession()->set(Security::AUTHENTICATION_ERROR, $exception);
+        }
+        $this->registerFailedLogin($request);
 
-        $refreshToken = $this->refreshTokenManager->create();
-        $refreshToken->setUsername($user->getEmail());
-        $refreshToken->setRefreshToken();
-        $refreshToken->setValid($valid);
+        return new RedirectResponse($this->getLoginUrl($request));
+    }
 
-        $this->refreshTokenManager->save($refreshToken);
+    /**
+     * SECURITY FIX (M1): brute-force throttling for the form login.
+     * After MAX_LOGIN_ATTEMPTS failures from the same client IP within
+     * LOGIN_THROTTLE_WINDOW seconds, further attempts are rejected.
+     */
+    private function assertLoginNotThrottled(Request $request): void
+    {
+        $key = 'login_throttle_' . md5((string) $request->getClientIp());
+        $item = $this->cache->getItem($key);
+        if ($item->isHit() && (int) $item->get() >= self::MAX_LOGIN_ATTEMPTS) {
+            throw new CustomUserMessageAuthenticationException(
+                'Too many failed attempts. Please try again later.'
+            );
+        }
+    }
 
-        return $refreshToken->getRefreshToken();
-    }*/
+    /**
+     * SECURITY FIX (M1): record a failed login attempt for the client IP.
+     */
+    public function registerFailedLogin(Request $request): void
+    {
+        $key = 'login_throttle_' . md5((string) $request->getClientIp());
+        $item = $this->cache->getItem($key);
+        $count = $item->isHit() ? (int) $item->get() : 0;
+        $item->set($count + 1);
+        $item->expiresAfter(self::LOGIN_THROTTLE_WINDOW);
+        $this->cache->save($item);
+        $this->logger->warning('[LoginFormAuthenticator] Failed login attempt', [
+            'remote_addr' => $request->server->get('REMOTE_ADDR', 'unknown'),
+            'client_ip' => $request->getClientIp(),
+            'attempt_count' => $count + 1,
+        ]);
+    }
+
+    /**
+     * SECURITY FIX (M2): validate a post-login redirect target.
+     * Only same-origin, relative paths ("/foo", "/foo?bar") are accepted;
+     * absolute URLs and protocol-relative URLs ("//evil.example") are
+     * rejected to prevent open-redirect phishing.
+     *
+     * @return string|null the sanitized relative URL, or null to reject
+     */
+    private function sanitizeRefUrl(?string $refUrl, Request $request): ?string
+    {
+        if (null === $refUrl || '' === trim($refUrl)) {
+            return null;
+        }
+        $refUrl = urldecode($refUrl);
+
+        // Reject scheme (http:, https:, javascript:, ...) and control chars.
+        if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $refUrl) || preg_match('#[\x00-\x20]#', $refUrl)) {
+            return null;
+        }
+        // Reject protocol-relative ("//host") and absolute paths escaping origin.
+        if (str_starts_with($refUrl, '//') || !str_starts_with($refUrl, '/')) {
+            // A bare host/path without leading slash is not a same-origin path.
+            return null;
+        }
+        return $refUrl;
+    }
 }

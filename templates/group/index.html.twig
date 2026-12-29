@@ -83,7 +83,11 @@
                             {% endif %}
                         </span>
                         <a href="{{ path('dashboard_edit_group', {slug: group.path}) }}" class="btn btn-default">Edit</a>
-                        <a href="{{ path('delete_group', {slug: group.path}) }}" class="btn btn-danger">Delete</a>
+                        {# SECURITY FIX (M3): delete is a POST form with CSRF, not a GET link. #}
+                        <form method="post" action="{{ path('delete_group', {slug: group.path}) }}" style="display:inline;">
+                            <input type="hidden" name="_token" value="{{ csrf_token('delete_group') }}">
+                            <button type="submit" class="btn btn-danger">Delete</button>
+                        </form>
                     </div>
                 </li>
             {% endfor %}

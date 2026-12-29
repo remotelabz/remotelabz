@@ -463,8 +463,10 @@ class IPTools extends Bridge
         $response = json_decode($result);
 
         #on met le json des arguments de la commande write sous forme de tab php
-        $arguments = '{"filename": '.$filename.'}';
-        $arguments = json_decode($arguments, true);
+        // SECURITY FIX (L4): build the payload with json_encode instead of
+        // string concatenation — a filename with a quote/newline could
+        // otherwise corrupt or inject into the JSON body.
+        $arguments = json_decode(json_encode(['filename' => $filename]), true);
 
         $json = array(
             "command" => "config-write",

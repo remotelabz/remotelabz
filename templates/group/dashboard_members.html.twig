@@ -192,7 +192,11 @@
                                         <input type="checkbox" name="selectUserGroup" class="selectUserGroup" value="{{user.id}}"/>
                                     </div>
                                     <div class="ms-2">
-                                        <a href="{{ path('remove_user_group', {slug: group.path, userId: user.id}) }}" class="btn btn-danger">{{ svg('remove') }}</a>
+                                        {# SECURITY FIX (M3): remove member is a POST form with CSRF, not a GET link. #}
+                                        <form method="post" action="{{ path('remove_user_group', {slug: group.path, userId: user.id}) }}" style="display:inline;">
+                                            <input type="hidden" name="_token" value="{{ csrf_token('remove_user_group') }}">
+                                            <button type="submit" class="btn btn-danger">{{ svg('remove') }}</button>
+                                        </form>
                                     </div>
                                 {% endif %}
                             </div>

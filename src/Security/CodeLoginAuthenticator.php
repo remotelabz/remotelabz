@@ -16,7 +16,6 @@ use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Http\Util\TargetPathTrait;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Core\User\UserProviderInterface;
-use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Exception\DisabledException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
@@ -50,10 +49,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
     private $JWTManager;
     public const LOGIN_ROUTE = 'code_login';
 
-    /**
-     * @var RefreshTokenManagerInterface
-     */
-    protected $refreshTokenManager;
     private $config;
     private $urlGenerator;
     private $loginNotificationService;
@@ -66,7 +61,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
      * @param CsrfTokenManagerInterface $csrfTokenManager
      * @param UserPasswordHasherInterface $passwordHasher
      * @param JWTTokenManagerInterface $JWTManager
-     * @param RefreshTokenManagerInterface $refreshTokenManager
      * @param ContainerBagInterface $config
      * @param UrlGeneratorInterface $urlGenerator
      * @param LoginNotificationService $loginNotificationService
@@ -80,7 +74,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
         CsrfTokenManagerInterface $csrfTokenManager,
         UserPasswordHasherInterface $passwordHasher,
         JWTTokenManagerInterface $JWTManager,
-        RefreshTokenManagerInterface $refreshTokenManager,
         ContainerBagInterface $config,
         UrlGeneratorInterface $urlGenerator,
         LoginNotificationService $loginNotificationService,
@@ -91,7 +84,6 @@ class CodeLoginAuthenticator extends AbstractLoginFormAuthenticator
         $this->csrfTokenManager = $csrfTokenManager;
         $this->passwordHasher = $passwordHasher;
         $this->JWTManager = $JWTManager;
-        $this->refreshTokenManager = $refreshTokenManager;
         $this->config = $config;
         $this->urlGenerator = $urlGenerator;
         $this->loginNotificationService = $loginNotificationService;
@@ -114,7 +106,9 @@ public function authenticate(Request $request): Passport
     }
 
     if (null !== $invitedUser->getExpiryDate() && $invitedUser->getExpiryDate() <= new DateTime()) {
-        throw new CustomUserMessageAuthenticationException('This invitation code has expired.');
+        // SECURITY FIX (M1): same generic message as an unknown code —
+        // a distinct "expired" error lets an attacker enumerate valid codes.
+        throw new CustomUserMessageAuthenticationException('Invalid invitation code.');
     }
 
     return new Passport(
@@ -150,11 +144,17 @@ public function authenticate(Request $request): Passport
             return new RedirectResponse($targetPath);
         }*/
         $response = new RedirectResponse('/');
-        $user = $this->entityManager->getRepository(InvitationCode::class)->findOneBy(['code' => $request->get('code')]);
+        // SECURITY FIX (C1): use the authenticated token instead of
+        // re-reading the code from the request ($request->get() reads the
+        // query string first, which allowed minting a JWT for another code).
+        $user = $token->getUser();
+        if (!$user instanceof InvitationCode) {
+            return $response->setTargetUrl($this->router->generate('login'));
+        }
 
         $jwtToken = $this->JWTManager->create($user);
         $now = new DateTime();
-        $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + 24 * 3600);
+        $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + LoginFormAuthenticator::JWT_COOKIE_TTL);
 
         $response->headers->setCookie($jwtTokenCookie);
 

@@ -247,6 +247,15 @@ class ChatService
      */
     private function encodeToken(array $claims, string $secret): string
     {
+        // SECURITY FIX (M9): refuse to sign with an empty or the shipped
+        // placeholder key — a token signed with a known/empty key is trivially
+        // forgeable (private chat topics). Fail closed instead.
+        if ('' === trim($secret) || 'GENERATE_OPENSSL_RAND_HEX_32' === $secret) {
+            throw new \RuntimeException(
+                'Mercure JWT key is not configured. Set MERCURE_PUBLISHER_JWT_KEY / MERCURE_SUBSCRIBER_JWT_KEY to a random 64-hex value (e.g. `openssl rand -hex 32`).'
+            );
+        }
+
         // Mercure hub v1 requirements: "iss" must match the hub issuer name,
         // "aud" must be the hub URL, and the "typ" header must be "at+jwt".
         $claims['iss'] = self::JWT_ISSUER;

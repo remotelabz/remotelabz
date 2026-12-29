@@ -76,6 +76,8 @@ class SecurityController extends AbstractController
      /** @var LoggerInterface $logger */
     private $logger;
     private Security $security;
+    /** @var \Psr\Cache\CacheItemPoolInterface */
+    private $cache;
 
     public function __construct(UrlGeneratorInterface $urlGenerator,
         UserRepository $userRepository,
@@ -87,7 +89,9 @@ class SecurityController extends AbstractController
         GitVersionService $gitVersionService,
         RemoteVersionService $remoteVersionService,
         LoggerInterface $logger,
-        Security $security
+        Security $security,
+        // SECURITY FIX (H12): cache used to throttle password-reset requests.
+        \Psr\Cache\CacheItemPoolInterface $cache
     )
     {
         $this->urlGenerator = $urlGenerator;
@@ -101,6 +105,7 @@ class SecurityController extends AbstractController
         $this->remoteVersionService = $remoteVersionService;
         $this->logger = $logger;
         $this->security = $security;
+        $this->cache = $cache;
 
     }
 
@@ -205,12 +210,36 @@ class SecurityController extends AbstractController
         if ($resetPasswordForm->isSubmitted() && $resetPasswordForm->isValid()) {
             $formData = $resetPasswordForm->getData();
 
+            // SECURITY FIX (H12): throttle password-reset requests both per
+            // client IP and per requested e-mail address, to stop e-mail
+            // bombing and to limit the rate an attacker can request tokens.
+            $emailKey = strtolower(trim((string) $formData['email']));
+            if ($this->isResetThrottled($request, $emailKey)) {
+                $this->addFlash('info', 'If your account exists, you will receive a link. Please check your emails (please do not forget to check spams).');
+
+                return $this->render('security/request_reset.html.twig', [
+                    'resetPasswordForm' => $resetPasswordForm->createView()
+                ]);
+            }
+
             $user = $this->userRepository->findOneBy([
                 'email' => $formData['email']
             ]);
 
             if (null !== $user) {
-                $token = sha1($user->getEmail()) . sha1(uniqid("", true));
+                // SECURITY FIX (H12): cryptographically strong token (256 bits).
+                // The previous value was sha1(email).sha1(uniqid()) — the first
+                // 40 chars were derived from the (attacker-known) e-mail.
+                $token = bin2hex(random_bytes(32));
+
+                // SECURITY FIX (H12): keep a single active token per user —
+                // issuing a new one invalidates all previous requests so an
+                // attacker cannot hold several valid 30-minute windows.
+                $entityManager = $this->entityManager;
+                foreach ($this->passwordResetRequestRepository->findBy(['user' => $user]) as $previous) {
+                    $entityManager->remove($previous);
+                }
+
                 $passwordResetRequest = new PasswordResetRequest();
                 $passwordResetRequest
                     ->setUser($user)
@@ -218,9 +247,9 @@ class SecurityController extends AbstractController
                     ->setCreatedAt(new DateTime())
                 ;
 
-                $entityManager = $this->entityManager;
                 $entityManager->persist($passwordResetRequest);
                 $entityManager->flush();
+                $this->registerResetAttempt($request, $emailKey);
 
                 $message = (new Email())
                     ->from($this->contact_mail)
@@ -328,10 +357,68 @@ class SecurityController extends AbstractController
         $hasNumber = preg_match('/[0-9]/', $password);
         $hasSpecialChar = preg_match('/[!@#$%\'&*{}()_+=;:,.<>?]/', $password);
         
-        return $hasMinLength 
-            && $hasUpperCase 
-            && $hasLowerCase 
-            && $hasNumber 
+        return $hasMinLength
+            && $hasUpperCase
+            && $hasLowerCase
+            && $hasNumber
             && $hasSpecialChar;
+    }
+
+    /**
+     * SECURITY FIX (H12): password-reset request throttling.
+     * Limits both the number of requests per client IP and the number of
+     * distinct e-mail addresses a single IP may target within an hour.
+     */
+    private function isResetThrottled(Request $request, string $emailKey): bool
+    {
+        $ip = $request->getClientIp() ?: $request->server->get('REMOTE_ADDR', 'unknown');
+
+        // Max reset requests per IP per hour.
+        $ipItem = $this->cache->getItem('pwreset_ip_' . md5($ip));
+        if ($ipItem->isHit() && (int) $ipItem->get() >= 10) {
+            return true;
+        }
+        // Max reset requests per e-mail address per hour.
+        $emailItem = $this->cache->getItem('pwreset_email_' . md5($emailKey));
+        if ($emailItem->isHit() && (int) $emailItem->get() >= 5) {
+            return true;
+        }
+        // Max distinct e-mails targeted per IP per hour.
+        $distinctItem = $this->cache->getItem('pwreset_distinct_' . md5($ip));
+        if ($distinctItem->isHit()) {
+            $set = (array) $distinctItem->get();
+            if (!in_array($emailKey, $set, true) && count($set) >= 10) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * SECURITY FIX (H12): record a (successful) reset request for throttling.
+     */
+    private function registerResetAttempt(Request $request, string $emailKey): void
+    {
+        $ip = $request->getClientIp() ?: $request->server->get('REMOTE_ADDR', 'unknown');
+
+        $ipItem = $this->cache->getItem('pwreset_ip_' . md5($ip));
+        $ipItem->set(($ipItem->isHit() ? (int) $ipItem->get() : 0) + 1);
+        $ipItem->expiresAfter(3600);
+        $this->cache->save($ipItem);
+
+        $emailItem = $this->cache->getItem('pwreset_email_' . md5($emailKey));
+        $emailItem->set(($emailItem->isHit() ? (int) $emailItem->get() : 0) + 1);
+        $emailItem->expiresAfter(3600);
+        $this->cache->save($emailItem);
+
+        $distinctItem = $this->cache->getItem('pwreset_distinct_' . md5($ip));
+        $set = $distinctItem->isHit() ? (array) $distinctItem->get() : [];
+        if (!in_array($emailKey, $set, true)) {
+            $set[] = $emailKey;
+            $distinctItem->set($set);
+            $distinctItem->expiresAfter(3600);
+            $this->cache->save($distinctItem);
+        }
     }
 }

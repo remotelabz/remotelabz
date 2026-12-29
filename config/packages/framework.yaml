@@ -2,7 +2,12 @@
 framework:
     secret: '%env(APP_SECRET)%'
     default_locale: en
-    #csrf_protection: true
+    # SECURITY FIX (L6): make CSRF protection explicit (it is on by default in
+    # modern Symfony, but the commented line invited disabling it).
+    csrf_protection: true
+    # http_method_override is intentionally kept: HTML edit forms rely on the
+    # _method field for PUT/DELETE. The real CSRF risk (state changes on GET)
+    # is fixed by those routes requiring POST + CSRF (M3).
     #http_method_override: true
 
     # Enables session support. Note that the session will ONLY be started if you read or write from it.
@@ -34,6 +39,9 @@ framework:
         enabled: false
 
     trusted_proxies: '%env(TRUSTED_PROXIES)%'
+    # SECURITY FIX (L6): protect against Host-header injection by only
+    # accepting known hostnames/IPs. Env-driven so deployments can adjust it.
+    trusted_hosts: '%env(TRUSTED_HOSTS)%'
     trusted_headers:
         - 'x-forwarded-for'
         - 'x-forwarded-host'

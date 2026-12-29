@@ -15,9 +15,17 @@ Les filtres et jails versionnés se trouvent dans `config/system/fail2ban/` :
   Jail `remotelabz-auth`, seuil de 5 échecs en 5 minutes (pour limiter les faux
   positifs derrière un NAT), 1 h puis progressif.
 
-Les IP internes (`127.0.0.1/8`, `::1`, `10.0.0.0/8`) et l'IP d'administration
-(à ajouter) sont exclues des jails. Le backend `nftables` fourni par Debian
-est conservé (`banaction = nftables`).
+Les IP internes (`127.0.0.1/8`, `::1`, `10.0.0.0/8`, `192.168.0.0/16`) et
+l'IP d'administration publique (à ajouter dans `ignoreip` ainsi que dans les
+listes `profiler_allowed` de HAProxy et `Require ip` d'Apache) sont exclues
+des jails. Le backend `nftables` fourni par Debian est conservé
+(`banaction = nftables`).
+
+Les filtres couvrent désormais aussi les payloads Vite/Node
+(`__vite`, `import.meta`), `.ssh`/`.aws`, `.sql`/`.bak`, l'injection
+d'arguments PHP-CGI, les scanners connus et les méthodes anormales. Le filtre
+d'authentification exclut `POST /api/auth/refresh` ; le seuil est fixé à
+10 tentatives en 5 minutes pour limiter les faux positifs derrière un NAT.
 
 Déploiement manuel :
 

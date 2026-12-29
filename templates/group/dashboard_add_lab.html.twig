@@ -82,7 +82,11 @@
                             </p>
                         </div>
                         <div class="card-footer text-muted">
-                            <a href="{{ path('rem_lab_group', {slug: group.path, 'id': lab.id}) }}">Delete</a>
+                            {# SECURITY FIX (M3): remove lab is a POST form with CSRF, not a GET link. #}
+                            <form method="post" action="{{ path('rem_lab_group', {slug: group.path, 'id': lab.id}) }}" style="display:inline;">
+                                <input type="hidden" name="_token" value="{{ csrf_token('rem_lab_group') }}">
+                                <button type="submit">Delete</button>
+                            </form>
                         </div>
                     </div>
                          {#  <span class="fw600">{{ lab.name }} </span><span class="text-muted">Created by {{ lab.getAuthor().name }}, last modification {{lab.getLastUpdated()|date("m F Y H:i") }}</span>#}
