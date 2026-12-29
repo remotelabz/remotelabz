@@ -37,7 +37,15 @@ class OperatingSystemType extends AbstractType
                 ]
             ])
             ->add('image_Filename', TextType::class, [
-                'required' => false
+                'required' => false,
+                // SECURITY FIX (H3): plain filenames only — path separators
+                // and ".." would enable path traversal in the lab export.
+                'constraints' => [
+                    new \Symfony\Component\Validator\Constraints\Regex([
+                        'pattern' => '/^([A-Za-z0-9][A-Za-z0-9._-]*)?$/s',
+                        'message' => 'Invalid image filename: only letters, digits, dots, dashes and underscores are allowed.',
+                    ]),
+                ],
             ])
             ->add('hypervisor', EntityType::class, [
                 'class' => Hypervisor::class,

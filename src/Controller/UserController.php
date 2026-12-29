@@ -24,6 +24,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\HttpKernel\KernelInterface;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use FOS\RestBundle\Controller\Annotations\Get;
 use FOS\RestBundle\Controller\Annotations\Post;
@@ -450,9 +451,16 @@ class UserController extends Controller
     
 	#[Patch('/api/users/{id<\d+>}', name: 'api_toggle_user')]
 	#[IsGranted("ROLE_ADMINISTRATOR", message: "Access denied.")]
-    #[Route(path: '/admin/users/{id<\d+>}/toggle', name: 'toggle_user', methods: 'GET')]
+    // SECURITY FIX (M3): state change must be a POST with a CSRF token, not a
+    // GET (a GET could be triggered by a crafted link / <img> on an admin's
+    // session).
+    #[Route(path: '/admin/users/{id<\d+>}/toggle', name: 'toggle_user', methods: 'POST')]
     public function toggleAction(Request $request, $id)
     {
+        if ('PATCH' !== $request->getMethod() && !$this->isCsrfTokenValid('toggle_user', $request->request->get('_token'))) {
+            throw new BadRequestHttpException('Invalid CSRF token.');
+        }
+
         $user = $this->userRepository->find($id);
         $data = json_decode($request->getContent(), true);
 
@@ -491,9 +499,15 @@ class UserController extends Controller
     
 	#[Delete('/api/users/{id<\d+>}', name: 'api_delete_user')]
 	#[IsGranted("ROLE_ADMINISTRATOR", message: "Access denied.")]
-    #[Route(path: '/admin/users/{id<\d+>}', name: 'delete_user', methods: ['GET', 'DELETE'])]
+    // SECURITY FIX (M3): deletion via a plain GET link is a CSRF vector —
+    // require POST (CSRF-protected) or the authenticated API DELETE.
+    #[Route(path: '/admin/users/{id<\d+>}', name: 'delete_user', methods: ['POST', 'DELETE'])]
     public function deleteAction(Request $request, $id)
     {
+        if ('DELETE' !== $request->getMethod() && !$this->isCsrfTokenValid('delete_user', $request->request->get('_token'))) {
+            throw new BadRequestHttpException('Invalid CSRF token.');
+        }
+
         $user = $this->userRepository->find($id);
         try {
             if (!$user) {

@@ -387,9 +387,11 @@ class InvitationController extends Controller
         $possibleLetters = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
         $code = '';
 
+        // SECURITY FIX (M7): use a CSPRNG (random_int) instead of rand(),
+        // which is predictable and would let an attacker forecast codes.
+        $max = strlen($possibleLetters) - 1;
         for ($i = 0; $i < $n; $i++) {
-            $index = rand(0, strlen($possibleLetters) - 1);
-            $code .= $possibleLetters[$index];
+            $code .= $possibleLetters[random_int(0, $max)];
         }
 
         return $code;

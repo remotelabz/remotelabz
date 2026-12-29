@@ -42,10 +42,21 @@
                     {% endif %}
                 </span>
                 <div class="float-right">
+                    {# SECURITY FIX (M3): worker start/stop are POST forms with CSRF. #}
                     {% if workerServiceStatus is same as(true) %}
-                        <a href="{{ path('stop_service', {'service': 'remotelabz-worker', 'ip': status.worker}) }}" class="btn btn-danger">Stop</a>
+                        <form method="post" action="{{ path('stop_service') }}" style="display:inline;">
+                            <input type="hidden" name="_token" value="{{ csrf_token('service_stop') }}">
+                            <input type="hidden" name="service" value="remotelabz-worker">
+                            <input type="hidden" name="ip" value="{{ status.worker }}">
+                            <button type="submit" class="btn btn-danger">Stop</button>
+                        </form>
                     {% elseif workerServiceStatus is same as(false) %}
-                        <a href="{{ path('start_service', {'service': 'remotelabz-worker', 'ip': status.worker}) }}" class="btn btn-success">Start</a>
+                        <form method="post" action="{{ path('start_service') }}" style="display:inline;">
+                            <input type="hidden" name="_token" value="{{ csrf_token('service_start') }}">
+                            <input type="hidden" name="service" value="remotelabz-worker">
+                            <input type="hidden" name="ip" value="{{ status.worker }}">
+                            <button type="submit" class="btn btn-success">Start</button>
+                        </form>
                     {% elseif workerServiceStatus is same as('disabled') %}
                         <span class="badge text-bg-secondary">{{ 'Disabled'|trans }}</span>
                     {% else %}

@@ -13,6 +13,7 @@ use App\Repository\OperatingSystemRepository;
 use App\Service\EveNg\ImageCatalog;
 use App\Service\Files2WorkerManager;
 use App\Service\Lab\LabImporter;
+use App\Service\Network\UrlFetchPolicy;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Throwable;
@@ -57,6 +58,8 @@ class UnlImporter
     private FlavorRepository $flavorRepository;
     private Files2WorkerManager $files2WorkerManager;
     private DeviceTemplateFactory $deviceTemplateFactory;
+    /** @var \App\Service\Network\UrlFetchPolicy */
+    private UrlFetchPolicy $urlFetchPolicy;
 
     public function __construct(
         LoggerInterface $logger,
@@ -71,8 +74,11 @@ class UnlImporter
         FlavorDiskRepository $flavorDiskRepository,
         FlavorRepository $flavorRepository,
         Files2WorkerManager $files2WorkerManager,
-        DeviceTemplateFactory $deviceTemplateFactory
+        DeviceTemplateFactory $deviceTemplateFactory,
+        UrlFetchPolicy $urlFetchPolicy
     ) {
+        // SECURITY FIX (H2): server-side fetch policy for image URLs.
+        $this->urlFetchPolicy = $urlFetchPolicy;
         $this->logger = $logger;
         $this->parser = $parser;
         $this->imageResolver = $imageResolver;
@@ -467,6 +473,12 @@ class UnlImporter
                 $url = trim((string) ($decision['url'] ?? ''));
                 if ('' === $url) {
                     return null;
+                }
+                // SECURITY FIX (H2): reject internal/loopback/metadata URLs
+                // before they are stored and later fetched server-side.
+                if (null !== ($error = $this->urlFetchPolicy->validateFetchableUrl($url))) {
+                    $this->logger->warning('[UnlImporter] Refusing EVE-NG image URL: '.$url.' ('.$error.')');
+                    throw new \InvalidArgumentException('Image URL rejected: '.$error);
                 }
                 $os = $this->createOperatingSystem(
                     (string) ($decision['name'] ?? $eveImage),

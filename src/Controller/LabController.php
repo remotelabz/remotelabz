@@ -22,6 +22,7 @@ use Psr\Log\LoggerInterface;
 use App\Repository\LabRepository;
 use App\Repository\ConfigWorkerRepository;
 use App\Exception\WorkerException;
+use App\Service\Network\UrlFetchPolicy;
 use App\Repository\UserRepository;
 use App\Repository\BookingRepository;
 use FOS\RestBundle\Context\Context;
@@ -68,6 +69,8 @@ use FOS\RestBundle\Controller\Annotations\Route as RestRoute;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use App\Entity\User;
 use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
 use Doctrine\ORM\ORMException;
 use Exception;
@@ -111,6 +114,8 @@ class LabController extends Controller
     private $entityManager;
     private $chatService;
     private $labInternetManager;
+    /** @var \App\Service\Network\UrlFetchPolicy */
+    private $urlFetchPolicy;
     /**
      * LabController constructor.
      *
@@ -141,8 +146,11 @@ class LabController extends Controller
         ConfigWorkerRepository $configWorkerRepository,
         EntityManagerInterface $entityManager,
         ChatService $chatService,
-        LabInternetManager $labInternetManager)
+        LabInternetManager $labInternetManager,
+        UrlFetchPolicy $urlFetchPolicy)
     {
+        // SECURITY FIX (H2): server-side fetch policy for image URLs.
+        $this->urlFetchPolicy = $urlFetchPolicy;
         $this->chatService = $chatService;
         $this->labInternetManager = $labInternetManager;
         $this->logger = $logger;
@@ -161,7 +169,9 @@ class LabController extends Controller
     
 	#[Get('/api/labs', name: 'api_get_labs')]
 	#[QueryParam(name: "limit", requirements: "\d+", default: "10")]
-	//#[Security("is_granted('ROLE_TEACHER') or is_granted('ROLE_ADMINISTRATOR')", message: "Access denied.")]
+    // SECURITY FIX (H10): listing labs is a teacher capability. The attribute
+    // was commented out, letting any ROLE_USER enumerate every lab.
+    #[Security("is_granted('ROLE_TEACHER') or is_granted('ROLE_ADMINISTRATOR')", message: "Access denied.")]
     #[Route(path: '/labs', name: 'labs')]
     public function indexAction(Request $request, UserRepository $userRepository)
     {
@@ -170,8 +180,10 @@ class LabController extends Controller
         //$this->logger->debug("[LabController:]User id:".$this->getUser()->getId());
         if  ($this->getUser()->isAdministrator())
             $author = $request->query->get('author', 1);
-        else 
-            $author = $request->query->get('author', $this->getUser()->getId());
+        // SECURITY FIX (H10): non-admins may not list another user's labs
+        // through the "author" parameter — always scope to their own id.
+        else
+            $author = $this->getUser()->getId();
         //$this->logger->debug("[LabController:]Author :".$author);
         
         $limit = $request->query->get('limit', 10);
@@ -1864,6 +1876,14 @@ class LabController extends Controller
             throw new NotFoundHttpException();
         }
 
+        // SECURITY FIX (H9): only the lab author or an administrator may
+        // export a lab (the archive contains the full topology and, by
+        // default, the disk images).
+        $user = $this->getUser();
+        if (!($user instanceof User && ($user->isAdministrator() || $lab->getAuthor() === $user))) {
+            throw new AccessDeniedHttpException('You are not allowed to export this lab.');
+        }
+
         // Include the device images in the archive (default) or only the
         // JSON topology (?images=0, fast sharing).
         $includeImages = '0' !== (string) $request->query->get('images', '1');
@@ -1926,7 +1946,10 @@ class LabController extends Controller
                 }
                 $seenImages['qemu'][$imageFilename] = true;
 
-                $image = $imageFilename;
+                // SECURITY FIX (H3): the filename is interpolated into a
+                // filesystem path; reduce it to a basename so a value that
+                // somehow carries traversal cannot escape the export dir.
+                $image = basename(str_replace('\\', '/', $imageFilename));
                 $targetFile = $exportDir.'/'.$image;
                 if ($fileSystem->exists($targetFile)) {
                     continue;
@@ -1976,6 +1999,13 @@ class LabController extends Controller
             elseif ('lxc' === $hypervisorName) {
                 $imageFilename = $operatingSystem->getImageFilename();
                 if (null === $imageFilename || '' === $imageFilename || !$includeImages) {
+                    continue;
+                }
+
+                // SECURITY FIX (H3): reduce to a basename — this value is
+                // used both as an archive name and as a `-C` tar directory.
+                $imageFilename = basename(str_replace('\\', '/', $imageFilename));
+                if (str_contains($imageFilename, '..')) {
                     continue;
                 }
 
@@ -2078,6 +2108,13 @@ class LabController extends Controller
             return;
         }
 
+        // SECURITY FIX (H2): refuse to fetch internal/loopback/metadata
+        // addresses (SSRF) before any network request is made.
+        if (null !== ($error = $this->urlFetchPolicy->validateFetchableUrl($url))) {
+            $this->logger->warning('[LabController:exportAction]::Refusing to embed URL image: '.$url.' ('.$error.')');
+            return;
+        }
+
         $targetFile = $exportDir.'/'.basename(parse_url($url, PHP_URL_PATH) ?: $url);
         if ($fileSystem->exists($targetFile)) {
             return;
@@ -2097,7 +2134,9 @@ class LabController extends Controller
         curl_setopt($curl, CURLOPT_CUSTOMREQUEST, 'GET');
         curl_setopt($curl, CURLOPT_TIMEOUT, 600);
         curl_setopt($curl, CURLOPT_FILE, $resource);
-        curl_setopt($curl, CURLOPT_FOLLOWLOCATION, true);
+        // SECURITY FIX (H2): never follow redirects — a 3xx to an internal
+        // host would bypass the host validation above.
+        curl_setopt($curl, CURLOPT_FOLLOWLOCATION, false);
         curl_exec($curl);
 
         $httpCode = curl_getinfo($curl, CURLINFO_HTTP_CODE);

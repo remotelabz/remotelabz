@@ -15,6 +15,7 @@ use App\Repository\OperatingSystemRepository;
 use App\Service\DirectoryService;
 use App\Service\Files2WorkerManager;
 use App\Service\ReferenceFileManager;
+use App\Service\Network\UrlFetchPolicy;
 use App\Service\UploadLimit;
 use App\Service\ImageFileUploader;
 use App\Service\OvaManager;
@@ -74,6 +75,7 @@ class OperatingSystemController extends Controller
     private Files2WorkerManager $Files2WorkerManager;
     private OvaManager $ovaManager;
     private ReferenceFileManager $referenceFileManager;
+    private UrlFetchPolicy $urlFetchPolicy;
     private $archRepository;
     private $httpClient;
 
@@ -89,9 +91,12 @@ class OperatingSystemController extends Controller
         HypervisorRepository $hypervisorRepository,
         OvaManager $ovaManager,
         ArchRepository $archRepository,
-        ReferenceFileManager $referenceFileManager
+        ReferenceFileManager $referenceFileManager,
+        UrlFetchPolicy $urlFetchPolicy
         )
     {
+        // SECURITY FIX (H7): server-side fetch policy for image URLs.
+        $this->urlFetchPolicy = $urlFetchPolicy;
         $this->logger = $logger;
         $this->operatingSystemRepository = $operatingSystemRepository;
         $this->archRepository = $archRepository;
@@ -998,14 +1003,26 @@ class OperatingSystemController extends Controller
             return $this->json(['error' => 'No filename provided'], 400);
         }
 
-        $filePath = $this->getParameter('image_directory') . '/' . $filename;
-        if (file_exists($filePath)) {
-            unlink($filePath);
-            $this->logger->info('Deleting temporary images file '.$filename.' by user '.$this->getUser()->getName().' done');
-            return $this->json(['success' => true]);
+        // SECURITY FIX (H5): only plain basenames (no slashes, no ..) may be
+        // deleted, and the resolved path must stay inside the images temp dir.
+        if (!preg_match('/^[A-Za-z0-9._-]+$/', $filename) || $filename === '.' || $filename === '..') {
+            return $this->json(['error' => 'Invalid filename'], 400);
         }
-
-        return $this->json(['error' => 'File not found'], 404);
+        $baseDir = realpath($this->getParameter('image_directory'));
+        if ($baseDir === false) {
+            return $this->json(['error' => 'File not found'], 404);
+        }
+        $filePath = $baseDir . '/' . $filename;
+        $real = realpath($filePath);
+        if ($real === false || !file_exists($real) || 0 !== strncmp($real, $baseDir . DIRECTORY_SEPARATOR, strlen($baseDir) + 1)) {
+            return $this->json(['error' => 'File not found'], 404);
+        }
+        if (is_dir($real)) {
+            return $this->json(['error' => 'File not found'], 404);
+        }
+        unlink($real);
+        $this->logger->info('Deleting temporary images file '.$filename.' by user '.$this->getUser()->getName().' done');
+        return $this->json(['success' => true]);
     }
 
     #[Route('/api/images/validate-url', name: 'app_images_validate_url', methods: ['POST'])]
@@ -1048,11 +1065,17 @@ class OperatingSystemController extends Controller
             return ['valid' => false, 'error' => 'URL does not appear to be a qcow2 file'];
         }
 
+        // SECURITY FIX (H7): refuse internal/loopback/metadata targets (SSRF).
+        if (null !== ($error = $this->urlFetchPolicy->validateFetchableUrl($url))) {
+            return ['valid' => false, 'error' => 'URL not allowed: ' . $error];
+        }
+
         try {
             $ch = curl_init($url);
             curl_setopt($ch, CURLOPT_NOBODY, true); // Requête HEAD
-            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-            curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
+            // SECURITY FIX (H7): never follow redirects — a 3xx to an
+            // internal host would bypass the host validation above.
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
             curl_setopt($ch, CURLOPT_TIMEOUT, 30);
             curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (compatible; ISO-Validator/1.0)');
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -1204,6 +1227,39 @@ class OperatingSystemController extends Controller
         ], 413);
     }
 
+    /**
+     * SECURITY FIX (H4): scan a tar archive and reject any entry that could
+     * escape the extraction directory (zip-slip): absolute paths, ".." path
+     * components, and symbolic/hard links.
+     */
+    private function assertTarArchiveIsSafe(string $archivePath): void
+    {
+        $scan = new Process(['tar', '-tvf', $archivePath]);
+        $scan->setTimeout(120);
+        $scan->mustRun();
+
+        foreach (explode("\n", $scan->getOutput()) as $line) {
+            if ('' === trim($line)) {
+                continue;
+            }
+            // Verbose listing: "mode owner/group size date time name".
+            $fields = preg_split('/\s{2,}/', trim($line), 6);
+            if (6 !== count($fields)) {
+                throw new \RuntimeException('Invalid OVA archive entry: ' . $line);
+            }
+            $mode = $fields[0];
+            $name = $fields[5];
+            $type = $mode[0] ?? '';
+            if ('l' === $type || 'h' === $type) {
+                throw new \RuntimeException('Links are not allowed in OVA archives: ' . $name);
+            }
+            $normalized = str_replace('\\', '/', $name);
+            if ('/' === $normalized[0] || str_contains($normalized, '..')) {
+                throw new \RuntimeException('Unsafe path in OVA archive: ' . $name);
+            }
+        }
+    }
+
     private function convertOva2qcow2(string $tempDir,string $filename, string $newfilename): string
     {
         $filesystem = new Filesystem();
@@ -1212,9 +1268,14 @@ class OperatingSystemController extends Controller
             $this->logger->debug('Creation directory ok');
             
             try {
+                // SECURITY FIX (H4): refuse archives containing path
+                // traversal, absolute paths or links before extracting
+                // (zip-slip → arbitrary file write / RCE).
+                $this->assertTarArchiveIsSafe($filename);
+
                 // --- Étape 1 : Extraction de l'OVA (TAR) ---
                 $this->logger->info("OVA extraction of file ".$filename);
-                $tarCommand = ['tar', 'xf', $filename, '-C', $tempDir];
+                $tarCommand = ['tar', 'xf', $filename, '-C', $tempDir, '--no-absolute-names'];
                 $process = new Process($tarCommand);
                 $process->setTimeout(3600);
                 $process->mustRun();

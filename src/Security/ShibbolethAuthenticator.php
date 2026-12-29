@@ -175,6 +175,16 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
 
     public function authenticate(Request $request): Passport
     {
+        // SECURITY FIX (M6): require the canonical Shibboleth SP session
+        // variable (REMOTE_USER). It is set by the Shibboleth SP module only
+        // for authenticated SSO sessions, so its absence means the SSO
+        // handshake did not happen and no attribute header may be trusted.
+        $remoteUser = $request->server->get('REMOTE_USER');
+        if (empty($remoteUser)) {
+            $this->logger->warning('Shibboleth authentication requested without a REMOTE_USER (no validated SSO session); rejecting.');
+            throw new CustomUserMessageAuthenticationException('Invalid or missing SSO session. Please log in again.');
+        }
+
         $credentials = [
             'eppn' => $request->server->get($this->remoteUserVar),
             'email' => $request->server->get('mail'),
@@ -184,12 +194,12 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
             'statut' => $request->server->get('eduPersonPrimaryAffiliation')
         ];
 
-        $this->logger->info("User information from getCredentials of shibboleth:", $credentials);
-
-        // Vérification que l'email est présent
-        if (is_null($credentials['email']) || $credentials['email'] === "") {
-            //$this->logger->warning("Shibboleth email is null or empty");
-            return new SelfValidatingPassport(new UserBadge(""));
+        // SECURITY FIX (M6): fall back to the validated REMOTE_USER when the
+        // e-mail attribute header is absent, instead of authenticating
+        // against an empty identity.
+        if (is_null($credentials['email']) || $credentials['email'] === '') {
+            $this->logger->warning('Shibboleth e-mail attribute missing; using REMOTE_USER as the identity.');
+            $credentials['email'] = $remoteUser;
         }
 
         $this->logger->debug("Shibboleth email not null: " . $credentials['email']);
@@ -353,7 +363,8 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
 
             $jwtToken = $this->JWTManager->create($user);
             $now = new DateTime();
-            $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + 24 * 3600);
+            // SECURITY FIX (M12): cookie lifetime must match the JWT TTL.
+            $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + LoginFormAuthenticator::JWT_COOKIE_TTL);
 
             $response->headers->setCookie($jwtTokenCookie);
             $user->setLastActivity(new DateTime());

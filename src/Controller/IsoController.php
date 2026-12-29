@@ -17,6 +17,7 @@ use App\Repository\IsoRepository;
 use App\Service\DirectoryService;
 use App\Service\Files2WorkerManager;
 use App\Service\ReferenceFileManager;
+use App\Service\Network\UrlFetchPolicy;
 use App\Service\SshService;
 use App\Service\UploadLimit;
 use Doctrine\ORM\EntityManagerInterface;
@@ -44,11 +45,13 @@ class IsoController extends AbstractController
 
     use InstanceErrorHandlerTrait;
 
-    public function __construct(LoggerInterface $logger, Files2WorkerManager $Files2WorkerManager, ReferenceFileManager $referenceFileManager)
+    public function __construct(LoggerInterface $logger, Files2WorkerManager $Files2WorkerManager, ReferenceFileManager $referenceFileManager, UrlFetchPolicy $urlFetchPolicy)
     {
         $this->logger = $logger;
         $this->Files2WorkerManager = $Files2WorkerManager;
         $this->referenceFileManager = $referenceFileManager;
+        // SECURITY FIX (H7): server-side fetch policy for ISO URLs.
+        $this->urlFetchPolicy = $urlFetchPolicy;
     }
 
     #[Route('/admin/isos', name: 'app_iso_index', methods: ['GET'])]
@@ -398,9 +401,19 @@ class IsoController extends AbstractController
             return $this->json(['error' => 'File too large (server limit: '.UploadLimit::format($maxUploadSize).')'], 413);
         }
 
-        $originalFilename = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-        $safeFilename = $slugger->slug($originalFilename);
-        $newFilename = $safeFilename . '-' . uniqid() . '.' . $file->guessExtension();
+        // SECURITY FIX (H6): strict extension whitelist. The file is stored
+        // inside the webroot (public/uploads/iso); a PHP/PHAR upload would be
+        // executable. Only real ISO/disk-image extensions are accepted.
+        $allowedIsoExtensions = ['iso', 'img', 'qcow2', 'vmdk'];
+        $guessedExtension = strtolower((string) $file->guessExtension());
+        $clientExtension = strtolower(pathinfo($file->getClientOriginalName(), PATHINFO_EXTENSION));
+        if (!in_array($guessedExtension, $allowedIsoExtensions, true)
+            || !in_array($clientExtension, $allowedIsoExtensions, true)) {
+            return $this->json([
+                'error' => 'Unsupported file type. Only ISO, IMG, QCOW2 or VMDK files are allowed.',
+            ], 400);
+        }
+        $newFilename = $slugger->slug($originalFilename) . '-' . uniqid() . '.' . $guessedExtension;
 
         try {
             $uploadDir = $this->getParameter('iso_directory');
@@ -447,12 +460,23 @@ class IsoController extends AbstractController
 
     private function deleteLocalTempFile(string $filename): bool
     {
-        $filePath = $this->getParameter('iso_directory') . '/' . $filename;
-        if (is_file($filePath)) {
-            unlink($filePath);
-            return true;
+        // SECURITY FIX (H5): only plain basenames (no slashes, no ..) may be
+        // deleted, and the resolved path must stay inside the ISO temp dir.
+        if (!preg_match('/^[A-Za-z0-9._-]+$/', $filename) || $filename === '.' || $filename === '..') {
+            return false;
         }
-        return false;
+
+        $baseDir = realpath($this->getParameter('iso_directory'));
+        if ($baseDir === false) {
+            return false;
+        }
+        $filePath = $baseDir . '/' . $filename;
+        $real = realpath($filePath);
+        if ($real === false || !is_file($real) || 0 !== strncmp($real, $baseDir . DIRECTORY_SEPARATOR, strlen($baseDir) + 1)) {
+            return false;
+        }
+        unlink($real);
+        return true;
     }
 
     #[Route('/api/isos/validate-url', name: 'app_iso_validate_url', methods: ['POST'])]
@@ -493,6 +517,11 @@ class IsoController extends AbstractController
             return ['valid' => false, 'error' => 'URL does not appear to be an ISO file'];
         }
 
+        // SECURITY FIX (H7): refuse internal/loopback/metadata targets (SSRF).
+        if (null !== ($error = $this->urlFetchPolicy->validateFetchableUrl($url))) {
+            return ['valid' => false, 'error' => 'URL not allowed: ' . $error];
+        }
+
         try {
             // Initialiser cURL
             $ch = curl_init();
@@ -503,8 +532,9 @@ class IsoController extends AbstractController
                 CURLOPT_NOBODY => true,              // Requête HEAD uniquement
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_HEADER => true,
-                CURLOPT_FOLLOWLOCATION => true,      // Suivre les redirections
-                CURLOPT_MAXREDIRS => 5,              // Maximum 5 redirections
+                // SECURITY FIX (H7): never follow redirects — a 3xx to an
+                // internal host would bypass the host validation above.
+                CURLOPT_FOLLOWLOCATION => false,
                 CURLOPT_TIMEOUT => 30,               // Timeout de 30 secondes
                 CURLOPT_SSL_VERIFYPEER => true,      // Vérifier les certificats SSL
                 CURLOPT_SSL_VERIFYHOST => 2,

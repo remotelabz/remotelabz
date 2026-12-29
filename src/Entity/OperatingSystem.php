@@ -157,9 +157,37 @@ class OperatingSystem implements DirectoryAwareInterface
 
     public function setImageFilename(?string $imageFilename): self
     {
-        $this->imageFilename = $imageFilename;
+        // SECURITY FIX (H3): imageFilename is interpolated into filesystem
+        // paths (lab export, worker distribution). Reduce it to a plain
+        // basename and reject path separators / traversal sequences so the
+        // value can never escape the intended directory.
+        $this->imageFilename = self::sanitizeImageFilename($imageFilename);
 
         return $this;
+    }
+
+    /**
+     * SECURITY FIX (H3): keep only the basename and strip traversal.
+     */
+    public static function sanitizeImageFilename(?string $imageFilename): ?string
+    {
+        if (null === $imageFilename) {
+            return null;
+        }
+        $trimmed = trim($imageFilename);
+        if ('' === $trimmed) {
+            return null;
+        }
+        // Normalise separators and take the last path component.
+        $normalized = str_replace('\\', '/', $trimmed);
+        $base = basename($normalized);
+        // Reject anything that still carries traversal or a leading dot.
+        if ('' === $base || '.' === $base || '..' === $base
+            || str_contains($base, '..') || str_starts_with($base, '.')
+            || preg_match('/[^A-Za-z0-9._\-]/', $base)) {
+            return null;
+        }
+        return $base;
     }
 
     public function getImage(): ?string

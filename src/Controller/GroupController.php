@@ -192,7 +192,9 @@ class GroupController extends Controller
     }
 
     // Function depreciate. Group instance is in global instance list
-    #[IsGranted("ROLE_SUPER_ADMINSTRATOR", message: "Access denied.")]
+    // SECURITY FIX (L2): corrected the role typo (missing "I") — the wrong
+    // role name made this route fail closed for everyone (always 403).
+    #[IsGranted("ROLE_SUPER_ADMINISTRATOR", message: "Access denied.")]
 	#[Get('/api/groups/{slug}/instances', name: 'api_group_instances', requirements: ["slug"=>"[\w\-\/]+"])]
     #[Route(path: '/group/{slug}/instances', name: 'dashboard_group_instances', requirements: ['slug' => '[\w\-\/]+'])]
     public function dashboardGroupInstancesAction(Request $request , string $slug, LabInstanceRepository $labInstanceRepository, SerializerInterface $serializer)
@@ -401,9 +403,14 @@ class GroupController extends Controller
 
     
 	#[Delete('/api/groups/{slug}/user/{userId<\d+>}', name: 'api_delete_user_group', requirements: ["slug"=>"[\w\-\/]+"])]
-    #[Route(path: '/groups/{slug}/user/{userId<\d+>}/delete', name: 'remove_user_group', methods: 'GET', requirements: ['slug' => '[\w\-\/]+'])]
+    // SECURITY FIX (M3): require POST + CSRF (was a plain GET link).
+    #[Route(path: '/groups/{slug}/user/{userId<\d+>}/delete', name: 'remove_user_group', methods: 'POST', requirements: ['slug' => '[\w\-\/]+'])]
     public function removeUserAction(Request $request, string $slug, int $userId, UserRepository $userRepository)
     {
+        if (!$this->isCsrfTokenValid('remove_user_group', $request->request->get('_token'))) {
+            throw new BadRequestHttpException('Invalid CSRF token.');
+        }
+
         if (!$group = $this->groupRepository->findOneBySlug($slug)) {
             throw new NotFoundHttpException('Group with URL '.$slug.' does not exist.');
         }
@@ -535,9 +542,14 @@ class GroupController extends Controller
 
     
 	#[Delete('/api/groups/{slug}', name: 'api_delete_group', requirements: ["slug"=>"[\w\-\/]+"])]
-    #[Route(path: '/groups/{slug}/delete', name: 'delete_group', methods: 'GET', requirements: ['slug' => '[\w\-\/]+'])]
+    // SECURITY FIX (M3): require POST + CSRF (was a plain GET link).
+    #[Route(path: '/groups/{slug}/delete', name: 'delete_group', methods: 'POST', requirements: ['slug' => '[\w\-\/]+'])]
     public function deleteAction(Request $request, string $slug)
     {
+        if ('DELETE' !== $request->getMethod() && !$this->isCsrfTokenValid('delete_group', $request->request->get('_token'))) {
+            throw new BadRequestHttpException('Invalid CSRF token.');
+        }
+
         if (!$group = $this->groupRepository->findOneBySlug($slug)) {
             throw new NotFoundHttpException('Group '.$slug.' does not exist.');
         }
@@ -846,7 +858,9 @@ class GroupController extends Controller
         ]);
     }
 
-     #[Route(path: '/groups/{slug}/removelab/{id<\d+>}', name: 'rem_lab_group', methods: 'GET', requirements: ['slug' => '[\w\-\/]+'])]
+     // SECURITY FIX (M3): removing a lab from a group is a state change —
+     // require POST + CSRF (was a plain GET link).
+     #[Route(path: '/groups/{slug}/removelab/{id<\d+>}', name: 'rem_lab_group', methods: 'POST', requirements: ['slug' => '[\w\-\/]+'])]
     public function removeLabAction(
         Request $request,
         string $slug,
@@ -855,6 +869,10 @@ class GroupController extends Controller
         LabShareManager $labShareManager,
         SharedLabSecurityManager $securityManager)
     {
+        if (!$this->isCsrfTokenValid('rem_lab_group', $request->request->get('_token'))) {
+            throw new BadRequestHttpException('Invalid CSRF token.');
+        }
+
         if (!$group = $this->groupRepository->findOneBySlug($slug)) {
             throw new NotFoundHttpException('Group with URL '.$slug.' does not exist.');
         }

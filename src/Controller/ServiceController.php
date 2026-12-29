@@ -22,6 +22,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -281,10 +282,16 @@ class ServiceController extends Controller
         ]); 
     }
 
-    #[Route(path: '/admin/service/start', name: 'start_service', methods: 'GET')]
+    // SECURITY FIX (M3): starting a service is a state change — require POST
+    // + CSRF (was a plain GET link, triggerable from another page).
+    #[Route(path: '/admin/service/start', name: 'start_service', methods: 'POST')]
     public function startServiceAction(Request $request)
     {
-        $requestedService = $request->query->get('service');     
+        if (!$this->isCsrfTokenValid('service_start', $request->request->get('_token'))) {
+            throw new BadRequestHttpException('Invalid CSRF token.');
+        }
+
+        $requestedService = $request->get('service');
         $remotelabzProxyServerAPI=$this->getParameter('app.services.proxy.server.api');
         $remotelabzProxyApiPort=$this->getParameter('app.services.proxy.port.api');
         $workerPort=$this->getParameter('app.worker_port');
@@ -322,10 +329,10 @@ class ServiceController extends Controller
                             $this->addFlash('danger', "Service ".$serviceName." doesn't started successfully");
                     }
                     if ($type === 'distant') {
-                        $this->logger->info("Start action for worker: ".$request->query->get('ip'));
+                        $this->logger->info("Start action for worker: ".$request->get('ip'));
                         $service = new $registeredService(
                             $this->workerPort,
-                            $request->query->get('ip'),
+                            $request->get('ip'),
                             $this->sshPublicKey,
                             $this->sshPrivateKey,
                             $this->sshUser,
@@ -358,10 +365,16 @@ class ServiceController extends Controller
         return $this->redirectToRoute('services');
     }
 
-    #[Route(path: '/admin/service/stop', name: 'stop_service', methods: 'GET')]
+    // SECURITY FIX (M3): stopping a service is a state change — require POST
+    // + CSRF (was a plain GET link).
+    #[Route(path: '/admin/service/stop', name: 'stop_service', methods: 'POST')]
     public function stopServiceAction(Request $request)
     {
-        $requestedService = $request->query->get('service');
+        if (!$this->isCsrfTokenValid('service_stop', $request->request->get('_token'))) {
+            throw new BadRequestHttpException('Invalid CSRF token.');
+        }
+
+        $requestedService = $request->get('service');
         //$this->logger->debug($requestedService);
 
         try {
@@ -396,10 +409,10 @@ class ServiceController extends Controller
 
                     }
                     if ($type === 'distant') {
-                        $this->logger->info("Stop action for worker: ".$request->query->get('ip'));
+                        $this->logger->info("Stop action for worker: ".$request->get('ip'));
                         $service = new $registeredService(
                             $this->workerPort,
-                            $request->query->get('ip'),
+                            $request->get('ip'),
                             $this->sshPublicKey,
                             $this->sshPrivateKey,
                             $this->sshUser,

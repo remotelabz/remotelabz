@@ -15,6 +15,15 @@ class JitsiJWTCreator {
 
     public function getToken(string $name, string $email, string $groupName, string $labName)
     {
+        // SECURITY FIX (M9): refuse to sign with an empty or the shipped
+        // placeholder secret — an empty/known key lets an attacker forge
+        // valid Jitsi tokens for any room. Fail closed instead.
+        if ('' === trim($this->jwtSecret) || 'changeThisSecret' === $this->jwtSecret) {
+            throw new \RuntimeException(
+                'JITSI_CALL_SECRET is not configured. Set it to a strong random value in .env.'
+            );
+        }
+
         $groupNameFiltered = $this->filterName($groupName);
         $labNameFiltered = $this->filterName($labName);
         $roomName = $groupNameFiltered . $labNameFiltered;

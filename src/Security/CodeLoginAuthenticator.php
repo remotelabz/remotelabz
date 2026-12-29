@@ -114,7 +114,9 @@ public function authenticate(Request $request): Passport
     }
 
     if (null !== $invitedUser->getExpiryDate() && $invitedUser->getExpiryDate() <= new DateTime()) {
-        throw new CustomUserMessageAuthenticationException('This invitation code has expired.');
+        // SECURITY FIX (M1): same generic message as an unknown code —
+        // a distinct "expired" error lets an attacker enumerate valid codes.
+        throw new CustomUserMessageAuthenticationException('Invalid invitation code.');
     }
 
     return new Passport(
@@ -150,11 +152,17 @@ public function authenticate(Request $request): Passport
             return new RedirectResponse($targetPath);
         }*/
         $response = new RedirectResponse('/');
-        $user = $this->entityManager->getRepository(InvitationCode::class)->findOneBy(['code' => $request->get('code')]);
+        // SECURITY FIX (C1): use the authenticated token instead of
+        // re-reading the code from the request ($request->get() reads the
+        // query string first, which allowed minting a JWT for another code).
+        $user = $token->getUser();
+        if (!$user instanceof InvitationCode) {
+            return $response->setTargetUrl($this->router->generate('login'));
+        }
 
         $jwtToken = $this->JWTManager->create($user);
         $now = new DateTime();
-        $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + 24 * 3600);
+        $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + LoginFormAuthenticator::JWT_COOKIE_TTL);
 
         $response->headers->setCookie($jwtTokenCookie);
 

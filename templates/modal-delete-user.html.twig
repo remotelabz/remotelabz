@@ -8,8 +8,14 @@
       <div class="modal-body">
         {% block content %}{% endblock %}
         {% block body %}
-        <div><a class="btn btn-danger" href="{{ path('delete_user', {id: user.id}) }}">Yes</a></div>
-        {% endblock %}        
+        {# SECURITY FIX (M3): delete is a POST form with CSRF, not a GET link. #}
+        <div>
+            <form method="post" action="{{ path('delete_user', {id: user.id}) }}" style="display:inline;">
+                <input type="hidden" name="_token" value="{{ csrf_token('delete_user') }}">
+                <button type="submit" class="btn btn-danger">Yes</button>
+            </form>
+        </div>
+        {% endblock %}
       </div>
     </div>
   </div>

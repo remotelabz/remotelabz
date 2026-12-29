@@ -38,10 +38,19 @@
                             {% endif %}
                             </span>
                             <div>
+                            {# SECURITY FIX (M3): start/stop are POST forms with CSRF. #}
                             {% if serviceStatus['remotelabz'] %}
-                                <a href="{{ path('stop_service', {'service': 'remotelabz'}) }}" class="btn btn-danger">Stop</a>
+                                <form method="post" action="{{ path('stop_service') }}" style="display:inline;">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('service_stop') }}">
+                                    <input type="hidden" name="service" value="remotelabz">
+                                    <button type="submit" class="btn btn-danger">Stop</button>
+                                </form>
                             {% else %}
-                                <a href="{{ path('start_service', {'service': 'remotelabz'}) }}" class="btn btn-success">Start</a>
+                                <form method="post" action="{{ path('start_service') }}" style="display:inline;">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('service_start') }}">
+                                    <input type="hidden" name="service" value="remotelabz">
+                                    <button type="submit" class="btn btn-success">Start</button>
+                                </form>
                             {% endif %}
                             </div>
                         </div>
@@ -59,9 +68,17 @@
                             
                             <div class="float-right">
                             {% if serviceStatus['remotelabz-proxy'] %}
-                                <a href="{{ path('stop_service', {'service': 'remotelabz-proxy'}) }}" class="btn btn-danger">Stop</a>
+                                <form method="post" action="{{ path('stop_service') }}" style="display:inline;">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('service_stop') }}">
+                                    <input type="hidden" name="service" value="remotelabz-proxy">
+                                    <button type="submit" class="btn btn-danger">Stop</button>
+                                </form>
                             {% else %}
-                                <a href="{{ path('start_service', {'service': 'remotelabz-proxy'}) }}" class="btn btn-success">Start</a>
+                                <form method="post" action="{{ path('start_service') }}" style="display:inline;">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('service_start') }}">
+                                    <input type="hidden" name="service" value="remotelabz-proxy">
+                                    <button type="submit" class="btn btn-success">Start</button>
+                                </form>
                             {% endif %}
                             </div>
                         </div>
@@ -77,7 +94,11 @@
                             <i class="fa fa-info-circle text-info"></i> {{ 'Creation of all routes to each laboratory'|trans }}
                             </span>
                             <div class="float-right">
-                                <a href="{{ path('start_service', {'service': 'router'}) }}" class="btn btn-danger">Restart</a>
+                                <form method="post" action="{{ path('start_service') }}" style="display:inline;">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('service_start') }}">
+                                    <input type="hidden" name="service" value="router">
+                                    <button type="submit" class="btn btn-danger">Restart</button>
+                                </form>
                             </div>
                         </div>
                     </li>
