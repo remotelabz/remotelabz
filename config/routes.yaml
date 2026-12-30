@@ -12,11 +12,20 @@ logout:
 #     defaults:
 #         route: users
 
+# /Shibboleth.sso/* est normalement intercepté par Apache (mod_shib,
+# config/shibboleth/shib2.conf : "SetHandler shib") avant d'atteindre Symfony.
+# Le contrôleur ci-dessous n'est donc appelé QUE si le SP n'a pas géré la
+# requête (mod_shib désactivé, shib2.conf absent, shibd down...) : il répond
+# alors 503 "SSO indisponible" au lieu d'un 302 silencieux vers /login.
 shib_login:
     path: /Shibboleth.sso/Login
+    defaults:
+        _controller: 'App\Controller\SecurityController::shibSpUnavailable'
 
 shib_logout:
     path: /Shibboleth.sso/Logout
+    defaults:
+        _controller: 'App\Controller\SecurityController::shibSpUnavailable'
 
 fos_js_routing:
     resource: "@FOSJsRoutingBundle/Resources/config/routing/routing-sf4.xml"

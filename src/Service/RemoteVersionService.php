@@ -158,31 +158,67 @@ class RemoteVersionService
             $versionFile = $gitVersion['version_file'] ?? 'unknown';
             $originBranch = $gitVersion['origin_branch'] ?? 'unknown';
 
-            $reference = $this->referenceForBranch($branch, $originBranch, $this->githubRepository);
-            if ($reference === null) {
-                $front['current'] = $this->formatLocalLabel($branch, $originBranch, $versionFile);
-                $this->logger->warning('[RemoteVersionService:checkFront]::No remote reference available (network?)', [
-                    'branch' => $branch,
-                ]);
-                return $front;
-            }
-
-            $front['remote'] = $reference['label'];
             $front['current'] = $this->formatLocalLabel($branch, $originBranch, $versionFile);
 
             if ($branch === 'master') {
+                $reference = $this->referenceForBranch('master', 'master', $this->githubRepository);
+                if ($reference === null) {
+                    $this->logger->warning('[RemoteVersionService:checkFront]::No remote reference available (network?)', [
+                        'branch' => $branch,
+                    ]);
+                    return $front;
+                }
+
+                $front['remote'] = $reference['label'];
                 // À jour si la version locale couvre la release disponible.
                 $front['update_available'] = !$this->isLocalUpToDate($versionFile, $reference['version']);
             } else {
-                // dev ou branche issue de dev : à jour si HEAD n'est pas en
-                // retard sur origin/dev (vérification locale, sans réseau).
-                $behind = $this->countCommitsBehind('origin/dev');
-                if ($behind !== null) {
-                    $front['update_available'] = $behind > 0;
-                    $front['current'] .= sprintf(' (%d commit(s) en retard sur dev)', $behind);
+                // dev ou branche issue de dev : comparaison des commits avec
+                // le tip DISTANT de dev (git ls-remote : lecture seule, pas de
+                // fetch nécessaire, donc pas d'écriture dans .git requis).
+                // Le ref origin/dev local n'est pas fiable : il n'est
+                // rafraîchi qu'au moment d'une mise à jour, ce qui faussait
+                // le calcul « X commit(s) en retard ».
+                $remoteSha = $this->getRemoteBranchSha('dev');
+                if ($remoteSha !== null) {
+                    $front['remote'] = 'dev @ ' . substr($remoteSha, 0, 7);
+
+                    $headSha = $this->getLocalHeadSha();
+                    if ($headSha !== null && hash_equals($remoteSha, $headSha)) {
+                        $front['update_available'] = false;
+                        $front['current'] .= ' (à jour avec dev)';
+                    } elseif ($this->hasLocalObject($remoteSha)) {
+                        $behind = $this->countCommitsBehind($remoteSha);
+                        if ($behind !== null) {
+                            $front['update_available'] = $behind > 0;
+                            $front['current'] .= sprintf(' (%d commit(s) en retard sur dev)', $behind);
+                        } else {
+                            $front['update_available'] = true;
+                        }
+                    } else {
+                        // Le tip distant n'existe pas dans le dépôt local :
+                        // HEAD ne peut pas être au dernier commit de dev.
+                        $front['update_available'] = true;
+                        $front['current'] .= ' (dernier commit de dev absent du dépôt local)';
+                    }
                 } else {
-                    // origin/dev introuvable : repli sur la comparaison de version.
-                    $front['update_available'] = !$this->isLocalUpToDate($versionFile, $reference['version']);
+                    // ls-remote impossible (réseau) : repli sur origin/dev
+                    // local (potentiellement périmé), puis comparaison de version.
+                    $behind = $this->countCommitsBehind('origin/dev');
+                    if ($behind !== null) {
+                        $front['update_available'] = $behind > 0;
+                        $front['current'] .= sprintf(' (%d commit(s) en retard sur dev)', $behind);
+                    } else {
+                        $reference = $this->referenceForBranch($branch, $originBranch, $this->githubRepository);
+                        if ($reference !== null) {
+                            $front['remote'] = $reference['label'];
+                            $front['update_available'] = !$this->isLocalUpToDate($versionFile, $reference['version']);
+                        } else {
+                            $this->logger->warning('[RemoteVersionService:checkFront]::No remote reference available (network?)', [
+                                'branch' => $branch,
+                            ]);
+                        }
+                    }
                 }
             }
         } catch (\Exception $e) {
@@ -229,26 +265,49 @@ class RemoteVersionService
                 $worker['reachable'] = true;
                 $worker['current'] = sprintf('%s (%s)', $info['branch'], $info['version']);
 
-                $reference = $this->referenceForBranch($info['branch'], $info['origin_branch'], $this->githubWorkerRepository);
-                if ($reference !== null) {
-                    $worker['remote'] = $reference['label'];
-                    $referenceBranch = in_array($info['branch'], ['dev', 'master'], true)
-                        ? $info['branch']
-                        : $info['origin_branch'];
+                $referenceBranch = in_array($info['branch'], ['dev', 'master'], true)
+                    ? $info['branch']
+                    : $info['origin_branch'];
 
-                    if ($referenceBranch === 'master') {
-                        $worker['update_available'] = !$this->isLocalUpToDate($info['version'], $reference['version']);
+                if ($referenceBranch === 'master') {
+                    $reference = $this->referenceForBranch('master', 'master', $this->githubWorkerRepository);
+                    if ($reference === null) {
+                        $this->logger->warning('[RemoteVersionService:checkWorkers]::No remote reference available (network?)', [
+                            'worker' => $ip,
+                        ]);
                     } else {
-                        // Même logique que le front sur dev / branche issue de
-                        // dev : à jour si HEAD n'est pas en retard sur origin/dev
-                        // (et non comparaison du tag au titre du milestone, qui
-                        // marque à tort comme en retard un worker pourtant au
-                        // dernier commit de dev).
-                        $behind = $info['behind_dev'] ?? null;
-                        if ($behind !== null) {
-                            $worker['update_available'] = $behind > 0;
-                            $worker['current'] .= sprintf(' (%d commit(s) en retard sur dev)', $behind);
-                        } else {
+                        $worker['remote'] = $reference['label'];
+                        $worker['update_available'] = !$this->isLocalUpToDate($info['version'], $reference['version']);
+                    }
+                } else {
+                    // Même logique que le front sur dev / branche issue de
+                    // dev : comparaison des commits avec le tip DISTANT de
+                    // dev (ls-remote sur le worker), et non comparaison du
+                    // tag au titre du milestone. Ne dépend pas de l'API GitHub.
+                    if (!empty($info['remote_dev'])) {
+                        $worker['remote'] = 'dev @ ' . substr($info['remote_dev'], 0, 7);
+                    } else {
+                        $reference = $this->referenceForBranch($info['branch'], $info['origin_branch'], $this->githubWorkerRepository);
+                        if ($reference !== null) {
+                            $worker['remote'] = $reference['label'];
+                        }
+                    }
+                    $behind = $info['behind_dev'] ?? null;
+                    if ($behind === -2) {
+                        // Le tip distant de dev n'existe pas dans le dépôt
+                        // du worker : HEAD ne peut pas être à jour.
+                        $worker['update_available'] = true;
+                        $worker['current'] .= ' (dernier commit de dev absent du dépôt local)';
+                    } elseif ($behind !== null && $behind >= 0) {
+                        $worker['update_available'] = $behind > 0;
+                        $worker['current'] .= $behind > 0
+                            ? sprintf(' (%d commit(s) en retard sur dev)', $behind)
+                            : ' (à jour avec dev)';
+                    } else {
+                        // ls-remote et origin/dev indisponibles : repli sur
+                        // la comparaison de version (si une référence est connue).
+                        $reference = $reference ?? null;
+                        if ($reference !== null) {
                             $worker['update_available'] = !$this->isLocalUpToDate($info['version'], $reference['version']);
                         }
                     }
@@ -402,9 +461,20 @@ class RemoteVersionService
                 . 'if [ "$dev_date" -ge "$master_date" ]; then origin=dev; else origin=master; fi; '
                 . 'elif [ -n "$dev_mb" ]; then origin=dev; '
                 . 'elif [ -n "$master_mb" ]; then origin=master; else origin=unknown; fi; '
+                // Tip DISTANT de dev (ls-remote : lecture seule) : le ref
+                // origin/dev local n'est rafraîchi qu'à la mise à jour et
+                // faussait le calcul du retard. -1 = origin/dev introuvable,
+                // -2 = tip distant absent du dépôt local (mise à jour requise).
+                . 'remote_dev=$(timeout 10 git -C "$real" ls-remote --heads origin dev 2>/dev/null | awk \'{print $1}\'); '
+                . 'if [ -n "$remote_dev" ]; then '
+                . 'if git -C "$real" cat-file -e "$remote_dev" 2>/dev/null; then '
+                . 'behind_dev=$(git -C "$real" rev-list --count HEAD.."$remote_dev" 2>/dev/null || echo -1); '
+                . 'else behind_dev=-2; fi; '
+                . 'else '
                 . 'behind_dev=$(git -C "$real" rev-list --count HEAD..origin/dev 2>/dev/null || echo -1); '
+                . 'fi; '
                 . 'behind_master=$(git -C "$real" rev-list --count HEAD..origin/master 2>/dev/null || echo -1); '
-                . 'printf "%%s\\n%%s\\n%%s\\n%%s\\n%%s\\n" "$branch" "$version" "$origin" "$behind_dev" "$behind_master"',
+                . 'printf "%%s\\n%%s\\n%%s\\n%%s\\n%%s\\n%%s\\n" "$branch" "$version" "$origin" "$behind_dev" "$behind_master" "$remote_dev"',
                 $dir, $dir
             );
 
@@ -419,16 +489,24 @@ class RemoteVersionService
                 return null;
             }
 
-            $toCountOrNull = static function ($value): ?int {
-                return is_numeric($value) && (int) $value >= 0 ? (int) $value : null;
+            // -1 (origin/dev introuvable) et -2 (tip distant absent du dépôt
+            // local) sont des codes significatifs, conservés tels quels.
+            $toIntOrNull = static function ($value): ?int {
+                return is_numeric($value) ? (int) $value : null;
             };
+
+            $remoteDev = $lines[5] ?? '';
+            if (!preg_match('/^[0-9a-f]{40}$/', (string) $remoteDev)) {
+                $remoteDev = null;
+            }
 
             return [
                 'branch' => $lines[0],
                 'version' => $lines[1],
                 'origin_branch' => $lines[2] ?? 'unknown',
-                'behind_dev' => $toCountOrNull($lines[3] ?? null),
-                'behind_master' => $toCountOrNull($lines[4] ?? null),
+                'behind_dev' => $toIntOrNull($lines[3] ?? null),
+                'behind_master' => $toIntOrNull($lines[4] ?? null),
+                'remote_dev' => $remoteDev,
             ];
         } finally {
             @ssh2_disconnect($connection);
@@ -469,14 +547,15 @@ class RemoteVersionService
     }
 
     /**
-     * Nombre de commits dont HEAD est en retard sur $remoteBranch, ou null si
-     * la branche distante est introuvable. Vérification locale, sans réseau.
+     * Nombre de commits dont HEAD est en retard sur $revision (branche locale
+     * ou SHA), ou null si la révision est introuvable. Vérification locale,
+     * sans réseau.
      */
-    private function countCommitsBehind(string $remoteBranch): ?int
+    private function countCommitsBehind(string $revision): ?int
     {
         $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         $process = proc_open(
-            'git rev-list --count HEAD..' . escapeshellarg($remoteBranch),
+            'git rev-list --count HEAD..' . escapeshellarg($revision),
             $descriptors,
             $pipes,
             $this->projectDir
@@ -494,6 +573,88 @@ class RemoteVersionService
         }
 
         return (int) $output;
+    }
+
+    /**
+     * SHA du tip d'une branche distante (git ls-remote), ou null si le réseau
+     * est indisponible. Lecture seule : contrairement à git fetch, ne
+     * nécessite pas d'écrire dans .git (le dépôt front est souvent propriétaire
+     * de root, l'application tournant en www-data).
+     */
+    private function getRemoteBranchSha(string $branch): ?string
+    {
+        $output = $this->runGitCommand('timeout 10 git ls-remote --heads origin ' . escapeshellarg($branch));
+        if ($output === null) {
+            return null;
+        }
+
+        // Format : <sha>\trefs/heads/<branch>
+        foreach (explode("\n", $output) as $line) {
+            $parts = preg_split('/\s+/', trim($line));
+            if (is_array($parts) && (count($parts) ?? 0) >= 2
+                && preg_match('/^[0-9a-f]{40}$/', $parts[0])
+                && $parts[1] === 'refs/heads/' . $branch
+            ) {
+                return $parts[0];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * SHA de HEAD local, ou null.
+     */
+    private function getLocalHeadSha(): ?string
+    {
+        $output = $this->runGitCommand('git rev-parse HEAD');
+
+        return ($output !== null && preg_match('/^[0-9a-f]{40}$/', $output)) ? $output : null;
+    }
+
+    /**
+     * Le commit $sha existe-t-il dans le dépôt local ?
+     */
+    private function hasLocalObject(string $sha): bool
+    {
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $process = proc_open(
+            'git cat-file -e ' . escapeshellarg($sha),
+            $descriptors,
+            $pipes,
+            $this->projectDir
+        );
+        if (!is_resource($process)) {
+            return false;
+        }
+        fclose($pipes[0]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return proc_close($process) === 0;
+    }
+
+    /**
+     * Exécute une commande git dans le dépôt front et renvoie sa sortie
+     * (trimmée), ou null en cas d'échec.
+     */
+    private function runGitCommand(string $command): ?string
+    {
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $process = proc_open($command, $descriptors, $pipes, $this->projectDir);
+        if (!is_resource($process)) {
+            return null;
+        }
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+        if ($exitCode !== 0 || !is_string($output)) {
+            return null;
+        }
+
+        return trim($output);
     }
 
     /**

@@ -1,0 +1,33 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}SSO unavailable - RemoteLabz{% endblock %}
+
+{% block body %}
+<div>
+    <div class="align-items-center mt-5 container-fluid container-limited">
+        <div class="row">
+            <div class="col-lg-6 mx-auto">
+                <div class="auto-form-wrapper">
+                    <div class="alert alert-warning">
+                        <h4 class="alert-heading">Single sign-on (Shibboleth) is unavailable</h4>
+                        {% if shibboleth_enabled %}
+                            <p>
+                                The Shibboleth service provider did not handle this request, so the SSO
+                                handshake could not start. This is a server configuration problem
+                                , not an account problem.
+                            </p>
+                            <p>Please try again later or contact your RemoteLabz administrator.</p>
+                        {% else %}
+                            <p>
+                                Single sign-on (Shibboleth) is not enabled on this server.
+                                Please use the regular login instead.
+                            </p>
+                        {% endif %}
+                        <a href="{{ path('login') }}" class="btn btn-primary mt-2">Go to the login page</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

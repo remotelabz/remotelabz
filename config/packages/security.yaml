@@ -92,6 +92,12 @@ security:
         - { path: ^/login, roles: PUBLIC_ACCESS }
         - { path: ^/password, roles: PUBLIC_ACCESS }
         - { path: ^/api/auth, roles: PUBLIC_ACCESS }
+        # /Shibboleth.sso/* est normalement intercepté par Apache (mod_shib)
+        # avant d'atteindre Symfony. On le laisse en PUBLIC_ACCESS pour que,
+        # si le SP est désactivé ou mal configuré, l'application réponde
+        # 503 "SSO indisponible" (SecurityController::shibSpUnavailable)
+        # au lieu d'un 302 silencieux vers /login.
+        - { path: ^/Shibboleth.sso, roles: PUBLIC_ACCESS }
         - { path: ^/profile/vpn, roles: ['ROLE_USER', 'ROLE_GUEST'] }
         # SECURITY FIX (M5): unauthenticated API access is now limited to
         # loopback only (the former IP_ADDRESS rule let anyone presenting the
