@@ -76,6 +76,7 @@ class SecurityController extends AbstractController
      /** @var LoggerInterface $logger */
     private $logger;
     private Security $security;
+    private bool $enableShibboleth;
     /** @var \Psr\Cache\CacheItemPoolInterface */
     private $cache;
 
@@ -91,7 +92,8 @@ class SecurityController extends AbstractController
         LoggerInterface $logger,
         Security $security,
         // SECURITY FIX (H12): cache used to throttle password-reset requests.
-        \Psr\Cache\CacheItemPoolInterface $cache
+        \Psr\Cache\CacheItemPoolInterface $cache,
+        bool $enableShibboleth
     )
     {
         $this->urlGenerator = $urlGenerator;
@@ -106,7 +108,7 @@ class SecurityController extends AbstractController
         $this->logger = $logger;
         $this->security = $security;
         $this->cache = $cache;
-
+        $this->enableShibboleth = $enableShibboleth;
     }
 
     #[Route(path: '/login', name: 'login', methods: ['GET', 'POST'])]
@@ -138,6 +140,41 @@ class SecurityController extends AbstractController
     public function shibboleth(UrlGeneratorInterface $urlGenerator): Response
     {
         return new RedirectResponse('/');
+    }
+
+    /**
+     * Filet de sécurité des routes shib_login et shib_logout
+     * (définies dans config/routes.yaml, sans attribut #[Route]).
+     *
+     * Quand le SP Shibboleth est correctement configuré, les chemins
+     * /Shibboleth.sso/* sont interceptés au niveau Apache
+     * (config/shibboleth/shib2.conf : "SetHandler shib") et n'atteignent
+     * jamais Symfony. Si cette action s'exécute, la requête est passée
+     * devant le SP : le handshake SSO n'a pas pu démarrer (mod_shib
+     * désactivé, shib2.conf absent, shibd down...). On répond 503 avec une
+     * explication et on loggue, au lieu du 302 silencieux vers /login qui
+     * rendait le défaut invisible (incident du 30/12/2026 sur staging).
+     */
+    public function shibSpUnavailable(Request $request): Response
+    {
+        $this->logger->warning(
+            '[SecurityController:shibSpUnavailable]::/Shibboleth.sso request reached Symfony: '
+            . 'the Shibboleth SP (Apache mod_shib) did not handle it. '
+            . 'Check on the server: apache2ctl -M | grep shib, '
+            . '/etc/apache2/conf-enabled/shib2.conf, systemctl status shibd, '
+            . 'curl -ks https://127.0.0.1:8443/Shibboleth.sso/status',
+            [
+                'url' => $request->getPathInfo(),
+                'ip' => $request->getClientIp(),
+                'shibboleth_enabled' => $this->enableShibboleth,
+            ]
+        );
+
+        return $this->render(
+            'security/shib_unavailable.html.twig',
+            ['shibboleth_enabled' => $this->enableShibboleth],
+            new Response('', Response::HTTP_SERVICE_UNAVAILABLE)
+        );
     }
 
     /**

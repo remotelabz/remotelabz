@@ -342,6 +342,7 @@ services:
         arguments:
             $maintenance: '%app.general.maintenance%'
             $contact_mail: '%app.general.contact_mail%'
+            $enableShibboleth: '%enable_shibboleth%'
 
     App\Service\Proxy\ProxyManager:
         arguments:
