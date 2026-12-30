@@ -223,12 +223,12 @@ if [ ! -d "lib/network-bundle" ]; then
     git clone https://github.com/remotelabz/network-bundle "$WORK_DIR/lib/network-bundle"
     add_safe_directory "$WORK_DIR/lib/network-bundle"
     git -C "$WORK_DIR/lib/network-bundle" fetch --tags
-    git -C "$WORK_DIR/lib/network-bundle" checkout 1.0.4
+    git -C "$WORK_DIR/lib/network-bundle" checkout 1.0.5
 else
     echo "lib/network-bundle existe déjà, mise à jour."
     add_safe_directory "$WORK_DIR/lib/network-bundle"
     git -C "$WORK_DIR/lib/network-bundle" fetch --tags
-    git -C "$WORK_DIR/lib/network-bundle" checkout 1.0.4
+    git -C "$WORK_DIR/lib/network-bundle" checkout 1.0.5
 fi
 
 # Clone remotelabz-message-bundle si le répertoire n'existe pas
