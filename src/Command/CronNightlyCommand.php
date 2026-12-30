@@ -75,8 +75,7 @@ class CronNightlyCommand extends Command
 
         try {
             $days = 365;
-            $cutoffDate = new \DateTime();
-            $cutoffDate->modify("-{$days} days");
+            $cutoffDate = (new \DateTimeImmutable())->modify("-{$days} days");
 
             $deletedCount = $this->entityManager->getRepository(LoginLog::class)
                 ->deleteBefore($cutoffDate);

@@ -155,7 +155,7 @@ class BookingController extends Controller
             //return $this->json($lab, 200, [], ["apu_show_lab_bookings"]);
         }
 
-        $currentDate = new \DateTime();
+        $currentDate = new \DateTimeImmutable();
 
         return $this->render("booking/showLab.html.twig", [
             'lab' => $lab,
@@ -178,8 +178,8 @@ class BookingController extends Controller
         $lab = $this->labRepository->find($id);
         if ($lab->getVirtuality() == 0) {
             if ($bookingForm->isSubmitted() && $bookingForm->isValid()) {
-                $dateStart = new \DateTime($bookingForm["dayStart"]->getData()."-".$bookingForm['monthStart']->getData()."-".$bookingForm['yearStart']->getData()." ".$bookingForm["hourStart"]->getData().":".$bookingForm["minuteStart"]->getData());
-                $dateEnd = new \DateTime($bookingForm["dayEnd"]->getData()."-".$bookingForm['monthEnd']->getData()."-".$bookingForm['yearEnd']->getData()." ".$bookingForm["hourEnd"]->getData().":".$bookingForm["minuteEnd"]->getData());
+                $dateStart = new \DateTimeImmutable($bookingForm["dayStart"]->getData()."-".$bookingForm['monthStart']->getData()."-".$bookingForm['yearStart']->getData()." ".$bookingForm["hourStart"]->getData().":".$bookingForm["minuteStart"]->getData());
+                $dateEnd = new \DateTimeImmutable($bookingForm["dayEnd"]->getData()."-".$bookingForm['monthEnd']->getData()."-".$bookingForm['yearEnd']->getData()." ".$bookingForm["hourEnd"]->getData().":".$bookingForm["minuteEnd"]->getData());
                 $isValid = $this->checkDatesValidation($dateStart, $dateEnd, $lab);
                 if ($isValid == 0) {
                     if ($user->getHighestRole() != "ROLE_USER") {
@@ -301,8 +301,8 @@ class BookingController extends Controller
         $lab = $booking->getLab();
         if ($lab->getVirtuality() == 0) {
             if ($bookingForm->isSubmitted() && $bookingForm->isValid()) {
-                $dateStart = new \DateTime($bookingForm["dayStart"]->getData()."-".$bookingForm['monthStart']->getData()."-".$bookingForm['yearStart']->getData()." ".$bookingForm["hourStart"]->getData().":".$bookingForm["minuteStart"]->getData());
-                $dateEnd = new \DateTime($bookingForm["dayEnd"]->getData()."-".$bookingForm['monthEnd']->getData()."-".$bookingForm['yearEnd']->getData()." ".$bookingForm["hourEnd"]->getData().":".$bookingForm["minuteEnd"]->getData());
+                $dateStart = new \DateTimeImmutable($bookingForm["dayStart"]->getData()."-".$bookingForm['monthStart']->getData()."-".$bookingForm['yearStart']->getData()." ".$bookingForm["hourStart"]->getData().":".$bookingForm["minuteStart"]->getData());
+                $dateEnd = new \DateTimeImmutable($bookingForm["dayEnd"]->getData()."-".$bookingForm['monthEnd']->getData()."-".$bookingForm['yearEnd']->getData()." ".$bookingForm["hourEnd"]->getData().":".$bookingForm["minuteEnd"]->getData());
                 if ($dateStart == $oldStartDate && $dateEnd == $oldEndDate) {
                     $isValid = 0;
                 }
@@ -332,8 +332,8 @@ class BookingController extends Controller
                                 $booking->setGroup(null);
                             }
                         }
-                        $booking->setStartDate(new \DateTime($bookingForm["dayStart"]->getData()."-".$bookingForm['monthStart']->getData()."-".$bookingForm['yearStart']->getData()." ".$bookingForm["hourStart"]->getData().":".$bookingForm["minuteStart"]->getData()));
-                        $booking->setEndDate(new \DateTime($bookingForm["dayEnd"]->getData()."-".$bookingForm['monthEnd']->getData()."-".$bookingForm['yearEnd']->getData()." ".$bookingForm["hourEnd"]->getData().":".$bookingForm["minuteEnd"]->getData()));
+                        $booking->setStartDate(new \DateTimeImmutable($bookingForm["dayStart"]->getData()."-".$bookingForm['monthStart']->getData()."-".$bookingForm['yearStart']->getData()." ".$bookingForm["hourStart"]->getData().":".$bookingForm["minuteStart"]->getData()));
+                        $booking->setEndDate(new \DateTimeImmutable($bookingForm["dayEnd"]->getData()."-".$bookingForm['monthEnd']->getData()."-".$bookingForm['yearEnd']->getData()." ".$bookingForm["hourEnd"]->getData().":".$bookingForm["minuteEnd"]->getData()));
                         $entityManager = $this->entityManager;
                         $entityManager->persist($booking);
                         $entityManager->flush();
@@ -450,7 +450,7 @@ class BookingController extends Controller
     }
 
     private function checkDatesValidation($dateStart, $dateEnd, $lab, $newBooking = false) {
-        $now = new \DateTime("now");
+        $now = new \DateTimeImmutable("now");
         if ($dateEnd <= $dateStart) {
             return 1;
         }
@@ -483,7 +483,7 @@ class BookingController extends Controller
             throw new AccessDeniedHttpException("Access denied.");
         }
 
-        $bookings = $this->bookingRepository->findOldBookings(new \DateTime());
+        $bookings = $this->bookingRepository->findOldBookings(new \DateTimeImmutable());
         foreach ($bookings as $key => $booking) {
             if (isset($booking['lab_instance_uuid'])) {
                 $bookings[$key]['device_instances'] = [];
@@ -581,7 +581,7 @@ class BookingController extends Controller
         if ($data['dates']['dateTimeStart']['year'] < date('Y')) {
             //error
         }
-        $today = new \DateTime("now");
+        $today = new \DateTimeImmutable("now");
         $year = $data['dates']['dateTimeStart']['year'];
         $choices = [];
         for ($i = 1; $i <= 12; $i++) {
@@ -617,7 +617,7 @@ class BookingController extends Controller
                         $minuteName = "";
                         if ($l < 10) { $minuteName = "0";}
                         $minuteName .= (string)$l;
-                        $dateTest = new \DateTime($year."-".$i."-".$j." ".$k.":".$l);
+                        $dateTest = new \DateTimeImmutable($year."-".$i."-".$j." ".$k.":".$l);
                         if ($dateTest < $today) {
                             $activation = "disabled";
                         }
@@ -638,16 +638,16 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($booking != $oldBooking) {
                 foreach ($choices as $choice) {
-                    $monthTest = new \DateTime($year."-".$choice["value"]);
+                    $monthTest = new \DateTimeImmutable($year."-".$choice["value"]);
                     if ($booking->getStartDate()->format("Y-m") <= $monthTest->format("Y-m") && $monthTest->format("Y-m") <= $booking->getEndDate()->format("Y-m")) {
                         foreach ($choice["days"] as $day) {
-                            $dayTest = new \DateTime($monthTest->format("Y-m")."-".$day["value"]); 
+                            $dayTest = new \DateTimeImmutable($monthTest->format("Y-m")."-".$day["value"]); 
                             if ($booking->getStartDate()->format("Y-m-d") <= $dayTest->format("Y-m-d") && $dayTest->format("Y-m-d") <= $booking->getEndDate()->format("Y-m-d")) {
                                 foreach ($day["hours"] as $hour) {
-                                    $hourTest = new \DateTime($dayTest->format("Y-m-d")." ".$hour["value"].":0");
+                                    $hourTest = new \DateTimeImmutable($dayTest->format("Y-m-d")." ".$hour["value"].":0");
                                     if ($booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H") && $hourTest->format("Y-m-d H") <= $booking->getEndDate()->format("Y-m-d H")) {
                                         foreach ($hour["minutes"] as $minute) {
-                                            $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                                            $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                                             if ($booking->getStartDate()->format("Y-m-d H:i") <= $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") < $booking->getEndDate()->format("Y-m-d H:i")) {
                                                 $choices[$choice["name"]]["days"][$day["name"]]["hours"][$hour["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                                             }
@@ -657,7 +657,7 @@ class BookingController extends Controller
                                         }
                                     }
                                     else if ($booking->getStartDate()->format("Y-m-d") == $hourTest->format("Y-m-d") && $booking->getStartDate()->format("Y-m-d H") > $hourTest->format("Y-m-d H") && $hourTest->diff($booking->getStartDate())->format("%H") == 1) { 
-                                        $bookingTest = new \DateTime($hourTest->format("Y-m-d")." ".($hour["value"]+1).":0");
+                                        $bookingTest = new \DateTimeImmutable($hourTest->format("Y-m-d")." ".($hour["value"]+1).":0");
                                         if ($booking->getStartDate() == $bookingTest) {
                                             foreach ($hour["minutes"] as $minute) {
                                                 if ($minute["value"] >= 45) {
@@ -670,7 +670,7 @@ class BookingController extends Controller
                                 }
                             }
                             else if ($booking->getStartDate()->format("Y-m") == $dayTest->format("Y-m") && $booking->getStartDate()->format("Y-m-d") > $dayTest->format("Y-m-d") && $dayTest->diff($booking->getStartDate())->format("%d") == 1) {
-                                $bookingTest = new \DateTime($dayTest->format("Y-m")."-".($day["value"]+1)." 0:0");
+                                $bookingTest = new \DateTimeImmutable($dayTest->format("Y-m")."-".($day["value"]+1)." 0:0");
                                 if ($bookingTest == $booking->getStartDate()) {
                                     foreach ($day["hours"] as $hour) {
                                         if ($hour["value"] >= 23) {
@@ -745,7 +745,7 @@ class BookingController extends Controller
     public function onMonthStartChange(Request $request)
     {
         $data = json_decode($request->getContent(), true);
-        $today = new \DateTime("now"); 
+        $today = new \DateTimeImmutable("now"); 
 
         $choices = [];
         $month = $data['dates']['dateTimeStart']['month'];
@@ -779,7 +779,7 @@ class BookingController extends Controller
                     $minuteName = "";
                     if ($k < 10) { $minuteName = "0";}
                     $minuteName .= (string)$k;
-                    $dateTest = new \DateTime($year."-".$month."-".$i." ".$j.":".$k);
+                    $dateTest = new \DateTimeImmutable($year."-".$month."-".$i." ".$j.":".$k);
                     if ($dateTest < $today) {
                         $activation = "disabled";
                     }
@@ -800,13 +800,13 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($oldBooking != $booking) {
                 foreach ($choices as $choice) {
-                    $dayTest = new \DateTime($year."-".$month."-".$choice["value"]); 
+                    $dayTest = new \DateTimeImmutable($year."-".$month."-".$choice["value"]); 
                     if ($booking->getStartDate()->format("Y-m-d") <= $dayTest->format("Y-m-d") && $dayTest->format("Y-m-d") <= $booking->getEndDate()->format("Y-m-d")) {
                         foreach ($choice["hours"] as $hour) {
-                            $hourTest = new \DateTime($dayTest->format("Y-m-d")." ".$hour["value"].":0");
+                            $hourTest = new \DateTimeImmutable($dayTest->format("Y-m-d")." ".$hour["value"].":0");
                             if ($booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H") && $hourTest->format("Y-m-d H") <= $booking->getEndDate()->format("Y-m-d H")) {
                                 foreach ($hour["minutes"] as $minute) {
-                                    $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                                    $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                                     if ($booking->getStartDate()->format("Y-m-d H:i") <= $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") < $booking->getEndDate()->format("Y-m-d H:i")) {
                                         $choices[$choice["name"]]["hours"][$hour["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                                     }
@@ -816,7 +816,7 @@ class BookingController extends Controller
                                 }
                             }
                             else if ($booking->getStartDate()->format("Y-m-d") == $hourTest->format("Y-m-d") && $booking->getStartDate()->format("Y-m-d H") > $hourTest->format("Y-m-d H") && $hourTest->diff($booking->getStartDate())->format("%H") == 1) { 
-                                $bookingTest = new \DateTime($hourTest->format("Y-m-d")." ".($hour["value"]+1).":0");
+                                $bookingTest = new \DateTimeImmutable($hourTest->format("Y-m-d")." ".($hour["value"]+1).":0");
                                 if ($booking->getStartDate() == $bookingTest) {
                                     foreach ($hour["minutes"] as $minute) {
                                         if ($minute["value"] >= 45) {
@@ -872,7 +872,7 @@ class BookingController extends Controller
     public function onDayStartChange(Request $request)
     {
         $data = json_decode($request->getContent(), true); 
-        $today = new \DateTime("now");
+        $today = new \DateTimeImmutable("now");
         $choices = [];
         $day = $data['dates']['dateTimeStart']['day'];
         $month = $data['dates']['dateTimeStart']['month'];
@@ -887,7 +887,7 @@ class BookingController extends Controller
                 $minuteName = "";
                 if ($j < 10) { $minuteName = "0";}
                 $minuteName .= (string)$j;
-                $dateTest = new \DateTime($year."-".$month."-".$day." ".$i.":".$j);
+                $dateTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$i.":".$j);
                 if ($dateTest < $today) {
                     $activation = "disabled";
                 }
@@ -907,10 +907,10 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($oldBooking != $booking) {
                 foreach ($choices as $choice) {
-                    $hourTest = new \DateTime($year."-".$month."-".$day." ".$choice["value"].":0"); 
+                    $hourTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$choice["value"].":0"); 
                     if ($booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H") && $hourTest->format("Y-m-d H") <= $booking->getEndDate()->format("Y-m-d H")) {
                         foreach ($choice["minutes"] as $minute) {
-                            $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                            $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                             if ($booking->getStartDate()->format("Y-m-d H:i") <= $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") < $booking->getEndDate()->format("Y-m-d H:i")) {
                                 $choices[$choice["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                             }
@@ -949,7 +949,7 @@ class BookingController extends Controller
     public function onHourStartChange(Request $request)
     {
         $data = json_decode($request->getContent(), true); 
-        $today = new \DateTime("today");
+        $today = new \DateTimeImmutable("today");
 
         $choices = [];
         $hour = $data['dates']['dateTimeStart']['hour'];
@@ -961,7 +961,7 @@ class BookingController extends Controller
             $minuteName = "";
             if ($i < 10) { $minuteName = "0";}
             $minuteName .= (string)$i;
-            $dateTest = new \DateTime($year."-".$month."-".$day." ".$hour.":".$i);
+            $dateTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$hour.":".$i);
             if ($dateTest < $today) {
                 $activation = "disabled";
             }
@@ -980,7 +980,7 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($oldBooking != $booking) {
                 foreach ($choices as $choice) {
-                    $minuteTest = new \DateTime($year."-".$month."-".$day." ".$hour.":".$choice["value"]);
+                    $minuteTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$hour.":".$choice["value"]);
                     if ($booking->getStartDate()->format("Y-m-d H:i") <= $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") < $booking->getEndDate()->format("Y-m-d H:i")) {
                         $choices[$choice["name"]]["activation"] = "disabled";
                     }
@@ -1001,13 +1001,13 @@ class BookingController extends Controller
     public function onYearEndChange(Request $request)
     {
         $data = json_decode($request->getContent(), true); 
-        $today = new \DateTime("now");
+        $today = new \DateTimeImmutable("now");
         $yearStart = isset($data['dates']['dateTimeStart']['year']) ? $data['dates']['dateTimeStart']['year'] : (int)$today->format("Y");
         $monthStart = isset($data['dates']['dateTimeStart']['month']) ? $data['dates']['dateTimeStart']['month'] : (int)$today->format("m");
         $dayStart = isset($data['dates']['dateTimeStart']['day']) ? $data['dates']['dateTimeStart']['day'] : (int)$today->format("d");
         $hourStart = isset($data['dates']['dateTimeStart']['hour']) ? $data['dates']['dateTimeStart']['hour'] : 0;
         $minuteStart = isset($data['dates']['dateTimeStart']['minute']) ? $data['dates']['dateTimeStart']['minute'] : 0;
-        $dateStart = new \DateTime($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
+        $dateStart = new \DateTimeImmutable($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
         $year = $data['dates']['dateTimeEnd']['year'];
         $choices = [];
         for ($i = 1; $i <= 12; $i++) {
@@ -1043,8 +1043,8 @@ class BookingController extends Controller
                         $minuteName = "";
                         if ($l < 10) { $minuteName = "0";}
                         $minuteName .= (string)$l;
-                        $dateTest = new \DateTime($year."-".$i."-".$j." ".$k.":".$l);
-                        $todayPlus15Minutes = new \DateTime("+15 minutes");
+                        $dateTest = new \DateTimeImmutable($year."-".$i."-".$j." ".$k.":".$l);
+                        $todayPlus15Minutes = new \DateTimeImmutable("+15 minutes");
                         if ($dateTest < $todayPlus15Minutes) {
                             $activation = "disabled";
                         }
@@ -1066,16 +1066,16 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($oldBooking != $booking) {
                 foreach ($choices as $choice) {
-                    $monthTest = new \DateTime($year."-".$choice["value"]);
+                    $monthTest = new \DateTimeImmutable($year."-".$choice["value"]);
                     if ($dateStart->format("Y-m") <= $booking->getStartDate()->format("Y-m") && $booking->getStartDate()->format("Y-m") <= $monthTest->format("Y-m")) {
                         foreach ($choice["days"] as $day) {
-                            $dayTest = new \DateTime($monthTest->format("Y-m")."-".$day["value"]); 
+                            $dayTest = new \DateTimeImmutable($monthTest->format("Y-m")."-".$day["value"]); 
                             if ($dateStart->format("Y-m-d") <= $booking->getStartDate()->format("Y-m-d") && $booking->getStartDate()->format("Y-m-d") <= $dayTest->format("Y-m-d")) {
                                 foreach ($day["hours"] as $hour) {
-                                    $hourTest = new \DateTime($dayTest->format("Y-m-d")." ".$hour["value"].":0");
+                                    $hourTest = new \DateTimeImmutable($dayTest->format("Y-m-d")." ".$hour["value"].":0");
                                     if ($dateStart->format("Y-m-d H") <= $booking->getStartDate()->format("Y-m-d H") && $booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H")) {
                                         foreach ($hour["minutes"] as $minute) {
-                                            $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                                            $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                                             if ($dateStart->format("Y-m-d H:i") <= $booking->getStartDate()->format("Y-m-d H:i") && $booking->getStartDate()->format("Y-m-d H:i") < $minuteTest->format("Y-m-d H:i")) {
                                                 $choices[$choice["name"]]["days"][$day["name"]]["hours"][$hour["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                                             }
@@ -1087,13 +1087,13 @@ class BookingController extends Controller
                     }
                     if ($booking->getStartDate()->format("Y-m") <= $monthTest->format("Y-m") && $monthTest->format("Y-m") <= $booking->getEndDate()->format("Y-m")) {
                         foreach ($choice["days"] as $day) {
-                            $dayTest = new \DateTime($monthTest->format("Y-m")."-".$day["value"]); 
+                            $dayTest = new \DateTimeImmutable($monthTest->format("Y-m")."-".$day["value"]); 
                             if ($booking->getStartDate()->format("Y-m-d") <= $dayTest->format("Y-m-d") && $dayTest->format("Y-m-d") <= $booking->getEndDate()->format("Y-m-d")) {
                                 foreach ($day["hours"] as $hour) {
-                                    $hourTest = new \DateTime($dayTest->format("Y-m-d")." ".$hour["value"].":0");
+                                    $hourTest = new \DateTimeImmutable($dayTest->format("Y-m-d")." ".$hour["value"].":0");
                                     if ($booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H") && $hourTest->format("Y-m-d H") <= $booking->getEndDate()->format("Y-m-d H")) {
                                         foreach ($hour["minutes"] as $minute) {
-                                            $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                                            $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                                             if ($booking->getStartDate()->format("Y-m-d H:i") < $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") <= $booking->getEndDate()->format("Y-m-d H:i")) {
                                                 $choices[$choice["name"]]["days"][$day["name"]]["hours"][$hour["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                                             }
@@ -1163,16 +1163,16 @@ class BookingController extends Controller
     public function onMonthEndChange(Request $request)
     {
         $data = json_decode($request->getContent(), true); 
-        $today = new \DateTime("now");
+        $today = new \DateTimeImmutable("now");
         $yearStart = isset($data['dates']['dateTimeStart']['year']) ? $data['dates']['dateTimeStart']['year'] : (int)$today->format("Y");
         $monthStart = isset($data['dates']['dateTimeStart']['month']) ? $data['dates']['dateTimeStart']['month'] : (int)$today->format("m");
         $dayStart = isset($data['dates']['dateTimeStart']['day']) ? $data['dates']['dateTimeStart']['day'] : (int)$today->format("d");
         $hourStart = isset($data['dates']['dateTimeStart']['hour']) ? $data['dates']['dateTimeStart']['hour'] : 0;
         $minuteStart = isset($data['dates']['dateTimeStart']['minute']) ? $data['dates']['dateTimeStart']['minute'] : 0;
-        $dateStart = new \DateTime($yearStart."-".$monthStart."-".$dayStart."-".$hourStart."-".$minuteStart);
+        $dateStart = new \DateTimeImmutable($yearStart."-".$monthStart."-".$dayStart."-".$hourStart."-".$minuteStart);
         $month = $data['dates']['dateTimeEnd']['month'];
         $year = $data['dates']['dateTimeEnd']['year'];
-        $dateStart = new \DateTime($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
+        $dateStart = new \DateTimeImmutable($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
 
         if ($month == 4 || $month == 6 || $month == 9 || $month == 11) {
             $days = 30;
@@ -1203,8 +1203,8 @@ class BookingController extends Controller
                     $minuteName = "";
                     if ($k < 10) { $minuteName = "0";}
                     $minuteName .= (string)$k;
-                    $dateTest = new \DateTime($year."-".$month."-".$i." ".$j.":".$k);
-                    $todayPlus15Minutes = new \DateTime("+15 minutes");
+                    $dateTest = new \DateTimeImmutable($year."-".$month."-".$i." ".$j.":".$k);
+                    $todayPlus15Minutes = new \DateTimeImmutable("+15 minutes");
                     if ($dateTest < $todayPlus15Minutes) {
                         $activation = "disabled";
                     }
@@ -1225,13 +1225,13 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($oldBooking != $booking) {
                 foreach ($choices as $choice) {
-                    $dayTest = new \DateTime($year."-".$month."-".$choice["value"]); 
+                    $dayTest = new \DateTimeImmutable($year."-".$month."-".$choice["value"]); 
                     if ($dateStart->format("Y-m-d") <= $booking->getStartDate()->format("Y-m-d") && $booking->getStartDate()->format("Y-m-d") <= $dayTest->format("Y-m-d")) {
                         foreach ($choice["hours"] as $hour) {
-                            $hourTest = new \DateTime($dayTest->format("Y-m-d")." ".$hour["value"].":0");
+                            $hourTest = new \DateTimeImmutable($dayTest->format("Y-m-d")." ".$hour["value"].":0");
                             if ($dateStart->format("Y-m-d H") <= $booking->getStartDate()->format("Y-m-d H") && $booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H")) {
                                 foreach ($hour["minutes"] as $minute) {
-                                    $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                                    $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                                     if ($dateStart->format("Y-m-d H:i") <= $booking->getStartDate()->format("Y-m-d H:i") && $booking->getStartDate()->format("Y-m-d H:i") < $minuteTest->format("Y-m-d H:i")) {
                                         $choices[$choice["name"]]["hours"][$hour["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                                     }
@@ -1241,10 +1241,10 @@ class BookingController extends Controller
                     }
                     if ($booking->getStartDate()->format("Y-m-d") <= $dayTest->format("Y-m-d") && $dayTest->format("Y-m-d") <= $booking->getEndDate()->format("Y-m-d")) {
                         foreach ($choice["hours"] as $hour) {
-                            $hourTest = new \DateTime($dayTest->format("Y-m-d")." ".$hour["value"].":0");
+                            $hourTest = new \DateTimeImmutable($dayTest->format("Y-m-d")." ".$hour["value"].":0");
                             if ($booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H") && $hourTest->format("Y-m-d H") <= $booking->getEndDate()->format("Y-m-d H")) {
                                 foreach ($hour["minutes"] as $minute) {
-                                    $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                                    $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                                     if ($booking->getStartDate()->format("Y-m-d H:i") < $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") <= $booking->getEndDate()->format("Y-m-d H:i")) {
                                         $choices[$choice["name"]]["hours"][$hour["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                                     }
@@ -1296,7 +1296,7 @@ class BookingController extends Controller
     public function onDayEndChange(Request $request)
     {
         $data = json_decode($request->getContent(), true); 
-        $today = new \DateTime("now");
+        $today = new \DateTimeImmutable("now");
         $choices = [];
 
         $yearStart = isset($data['dates']['dateTimeStart']['year']) ? $data['dates']['dateTimeStart']['year'] : (int)$today->format("Y");
@@ -1307,7 +1307,7 @@ class BookingController extends Controller
         $day = $data['dates']['dateTimeEnd']['day'];
         $month = $data['dates']['dateTimeEnd']['month'];
         $year = $data['dates']['dateTimeEnd']['year'];
-        $dateStart = new \DateTime($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
+        $dateStart = new \DateTimeImmutable($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
 
         for ($i = 0; $i <= 23; $i++) {
             $hourName = "";
@@ -1318,8 +1318,8 @@ class BookingController extends Controller
                 $minuteName = "";
                 if ($j < 10) { $minuteName = "0";}
                 $minuteName .= (string)$j;
-                $dateTest = new \DateTime($year."-".$month."-".$day." ".$i.":".$j);
-                $todayPlus15Minutes = new \DateTime("+15 minutes");
+                $dateTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$i.":".$j);
+                $todayPlus15Minutes = new \DateTimeImmutable("+15 minutes");
                 if ($dateTest < $todayPlus15Minutes) {
                     $activation = "disabled";
                 }
@@ -1339,10 +1339,10 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($oldBooking != $booking) {
                 foreach ($choices as $choice) {
-                    $hourTest = new \DateTime($year."-".$month."-".$day." ".$choice["value"].":0"); 
+                    $hourTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$choice["value"].":0"); 
                     if ($dateStart->format("Y-m-d H") <= $booking->getStartDate()->format("Y-m-d H") && $booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H")) {
                         foreach ($choice["minutes"] as $minute) {
-                            $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                            $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                             if ($dateStart->format("Y-m-d H:i") <= $booking->getStartDate()->format("Y-m-d H:i") && $booking->getStartDate()->format("Y-m-d H:i") < $minuteTest->format("Y-m-d H:i")) {
                                 $choices[$choice["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                             }
@@ -1350,7 +1350,7 @@ class BookingController extends Controller
                     }
                     if ($booking->getStartDate()->format("Y-m-d H") <= $hourTest->format("Y-m-d H") && $hourTest->format("Y-m-d H") <= $booking->getEndDate()->format("Y-m-d H")) {
                         foreach ($choice["minutes"] as $minute) {
-                            $minuteTest = new \DateTime($hourTest->format("Y-m-d H").":".$minute["value"]);
+                            $minuteTest = new \DateTimeImmutable($hourTest->format("Y-m-d H").":".$minute["value"]);
                             if ($booking->getStartDate()->format("Y-m-d H:i") < $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") <= $booking->getEndDate()->format("Y-m-d H:i")) {
                                 $choices[$choice["name"]]["minutes"][$minute["name"]]["activation"] = "disabled";
                             }
@@ -1386,7 +1386,7 @@ class BookingController extends Controller
     public function onHourEndChange(Request $request)
     {
         $data = json_decode($request->getContent(), true); 
-        $today = new \DateTime("today");
+        $today = new \DateTimeImmutable("today");
 
         $choices = [];
         $yearStart = isset($data['dates']['dateTimeStart']['year']) ? $data['dates']['dateTimeStart']['year'] : (int)$today->format("Y");
@@ -1398,14 +1398,14 @@ class BookingController extends Controller
         $day = $data['dates']['dateTimeEnd']['day'];
         $month = $data['dates']['dateTimeEnd']['month'];
         $year = $data['dates']['dateTimeEnd']['year'];
-        $dateStart = new \DateTime($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
+        $dateStart = new \DateTimeImmutable($yearStart."-".$monthStart."-".$dayStart." ".$hourStart.":".$minuteStart);
 
         for ($i = 0; $i <= 45; $i+=15) {
             $minuteName = "";
             if ($i < 10) { $minuteName = "0";}
             $minuteName .= (string)$i;
-            $dateTest = new \DateTime($year."-".$month."-".$day." ".$hour.":".$i);
-            $todayPlus15Minutes = new \DateTime("+15 minutes");
+            $dateTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$hour.":".$i);
+            $todayPlus15Minutes = new \DateTimeImmutable("+15 minutes");
             if ($dateTest < $todayPlus15Minutes) {
                 $activation = "disabled";
             }
@@ -1424,7 +1424,7 @@ class BookingController extends Controller
         foreach ($bookings as $booking) {
             if ($oldBooking != $booking) {
                 foreach ($choices as $choice) {
-                    $minuteTest = new \DateTime($year."-".$month."-".$day." ".$hour.":".$choice["value"]);
+                    $minuteTest = new \DateTimeImmutable($year."-".$month."-".$day." ".$hour.":".$choice["value"]);
                     if ($booking->getStartDate()->format("Y-m-d H:i") < $minuteTest->format("Y-m-d H:i") && $minuteTest->format("Y-m-d H:i") <= $booking->getEndDate()->format("Y-m-d H:i")) {
                         $choices[$choice["name"]]["activation"] = "disabled";
                     }

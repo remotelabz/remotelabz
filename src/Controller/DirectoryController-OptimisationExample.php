@@ -495,7 +495,7 @@ function logDirectoryOperation($operation, $directory, $logger) {
         'directory_name' => $directory->getName(),
         'directory_path' => $directory->getPath(),
         'operation' => $operation,
-        'timestamp' => new \DateTime()
+        'timestamp' => new \DateTimeImmutable()
     ]);
 }
 

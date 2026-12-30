@@ -76,13 +76,13 @@ class SiteMessage
     #[ORM\Column(type: 'string', length: 180, nullable: true)]
     private ?string $createdBy = null;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     private ?DateTimeInterface $expiresAt = null;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     private ?DateTimeInterface $createdAt = null;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     private ?DateTimeInterface $updatedAt = null;
 
     #[Assert\Callback]
@@ -278,7 +278,7 @@ class SiteMessage
 
     public function isExpired(): bool
     {
-        return null !== $this->expiresAt && $this->expiresAt < new \DateTime();
+        return null !== $this->expiresAt && $this->expiresAt < new \DateTimeImmutable();
     }
 
     public function getExpiresAtOffset(): ?int

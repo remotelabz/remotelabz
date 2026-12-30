@@ -117,7 +117,7 @@ class PracticalSubjectController extends Controller
         } else {
             $this->applyJson($practicalSubject, json_decode($request->getContent(), true) ?: [], false);
         }
-        $practicalSubject->setLastUpdated(new \DateTime());
+        $practicalSubject->setLastUpdated(new \DateTimeImmutable());
 
         $entityManager = $this->entityManager;
         $entityManager->persist($practicalSubject);

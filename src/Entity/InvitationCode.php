@@ -22,7 +22,7 @@ use App\Utils\Uuid;
 class InvitationCode implements UserInterface, PasswordAuthenticatedUserInterface, InstancierInterface
 {
 
-    private ?\DateTime $duration = null;
+    private ?\DateTimeInterface $duration = null;
 
     
     /**
@@ -56,7 +56,7 @@ class InvitationCode implements UserInterface, PasswordAuthenticatedUserInterfac
     #[Serializer\Groups(['api_invitation_codes'])]
     private $lab;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_invitation_codes'])]
     private $expiryDate;
 
@@ -71,7 +71,7 @@ class InvitationCode implements UserInterface, PasswordAuthenticatedUserInterfac
     {
         $this->uuid = (string) new Uuid();
     	$this->labInstances = new ArrayCollection();
-        $this->duration = new \DateTime('tomorrow 00:00');
+        $this->duration = new \DateTimeImmutable('tomorrow 00:00');
 
     }
 

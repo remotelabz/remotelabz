@@ -81,7 +81,7 @@ class DeviceErrorMailService
                     'action' => $action,
                     'errorCode' => $errorCode,
                     'workerIp' => $workerIp,
-                    'receivedAt' => (new \DateTime())->format('d/m/Y H:i:s'),
+                    'receivedAt' => (new \DateTimeImmutable())->format('d/m/Y H:i:s'),
                 ])
             );
 

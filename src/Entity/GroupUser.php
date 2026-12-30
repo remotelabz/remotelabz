@@ -38,7 +38,7 @@ class GroupUser
     #[Serializer\Groups(['group_users', 'group_tree', 'user', 'api_groups', 'api_get_group', 'api_get_user', 'api_users', 'api_get_lab', 'api_get_lab_instance'])]
     private ?string $role;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     private $createdAt;
 
     public function __construct(User $user, Group $group, ?string $role = Group::ROLE_USER, ?array $permissions = [])
@@ -47,7 +47,7 @@ class GroupUser
         $this->group = $group;
         $this->permissions = new ArrayCollection($permissions);
         $this->role = $role;
-        $this->createdAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
     }
 
     public function getId(): ?int

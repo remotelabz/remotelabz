@@ -705,7 +705,7 @@ class UserController extends Controller
                                 $this->manageUserGroup($user, $group);
                                 if ($endDate != null){
 					                $endDate  = $endDate . "23:59:59";
-                                    $endDate = new \DateTime($endDate);
+                                    $endDate = new \DateTimeImmutable($endDate);
 					                $user->setRegistrationEndDate($endDate); 
                                 }
                             } else {

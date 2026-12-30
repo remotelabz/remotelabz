@@ -52,11 +52,11 @@ class PracticalSubject
     #[Serializer\Groups([])]
     private $author;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_get_practical_subject', 'api_get_practical_subjects'])]
     private $createdAt;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Groups(['api_get_practical_subject', 'api_get_practical_subjects'])]
     private $lastUpdated;
 
@@ -70,8 +70,8 @@ class PracticalSubject
     public function __construct()
     {
         $this->uuid = (string) new Uuid();
-        $this->createdAt = new \DateTime();
-        $this->lastUpdated = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
+        $this->lastUpdated = new \DateTimeImmutable();
         $this->labs = new ArrayCollection();
     }
 
@@ -117,7 +117,7 @@ class PracticalSubject
     public function setDescription(?string $description): self
     {
         $this->description = $description;
-        $this->lastUpdated = new \DateTime();
+        $this->lastUpdated = new \DateTimeImmutable();
 
         return $this;
     }
@@ -133,7 +133,7 @@ class PracticalSubject
             throw new \InvalidArgumentException(sprintf('Invalid content type "%s".', $contentType));
         }
         $this->contentType = $contentType;
-        $this->lastUpdated = new \DateTime();
+        $this->lastUpdated = new \DateTimeImmutable();
 
         return $this;
     }
@@ -146,7 +146,7 @@ class PracticalSubject
     public function setUrl(?string $url): self
     {
         $this->url = $url;
-        $this->lastUpdated = new \DateTime();
+        $this->lastUpdated = new \DateTimeImmutable();
 
         return $this;
     }

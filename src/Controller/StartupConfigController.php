@@ -2,7 +2,7 @@
 
 namespace App\Controller;
 
-use DateTime;
+use DateTimeImmutable;
 use App\Entity\Device;
 use App\Entity\NetworkInterface;
 use App\Entity\NetworkSettings;

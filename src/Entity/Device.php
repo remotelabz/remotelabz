@@ -132,12 +132,12 @@ class Device implements InstanciableInterface, DirectoryAwareInterface
     #[Serializer\Groups(['api_get_device', 'worker', 'api_get_lab_template'])]
     private $uuid;
 
-    #[Assert\Type(type: '\DateTime')]
-    #[ORM\Column(type: 'datetime')]
+    #[Assert\Type(type: '\DateTimeInterface')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_get_device'])]
     private $createdAt;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Groups(['api_get_device'])]
     private $lastUpdated;
 
@@ -316,7 +316,7 @@ class Device implements InstanciableInterface, DirectoryAwareInterface
     {
         $this->networkInterfaces = new ArrayCollection();
         $this->uuid = (string) new Uuid();
-        $this->createdAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
         $this->labs = new ArrayCollection();
         $this->controlProtocolTypes = new ArrayCollection();
         $this->editorData = new EditorData();

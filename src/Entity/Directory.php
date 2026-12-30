@@ -96,18 +96,18 @@ class Directory
     #[Serializer\Groups(['api_directory'])]
     private int $level = 0;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_directory'])]
     private \DateTimeInterface $createdAt;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_directory'])]
     private \DateTimeInterface $updatedAt;
 
     /**
      * Soft delete support (optional)
      */
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     private ?\DateTimeInterface $deletedAt = null;
 
     public function __construct()
@@ -116,8 +116,8 @@ class Directory
         $this->devices = new ArrayCollection();
         $this->isos = new ArrayCollection();
         $this->operatingSystems = new ArrayCollection();
-        $this->createdAt = new \DateTime();
-        $this->updatedAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
+        $this->updatedAt = new \DateTimeImmutable();
     }
 
     // ========== Lifecycle Callbacks ==========
@@ -126,9 +126,9 @@ class Directory
     #[ORM\PreUpdate]
     public function updateTimestamps(): void
     {
-        $this->updatedAt = new \DateTime();
+        $this->updatedAt = new \DateTimeImmutable();
         if ($this->createdAt === null) {
-            $this->createdAt = new \DateTime();
+            $this->createdAt = new \DateTimeImmutable();
         }
     }
 
@@ -437,7 +437,7 @@ class Directory
      */
     public function delete(): self
     {
-        $this->deletedAt = new \DateTime();
+        $this->deletedAt = new \DateTimeImmutable();
         return $this;
     }
 

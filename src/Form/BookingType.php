@@ -17,7 +17,6 @@ use Symfony\Component\Form\FormEvent;
 use Symfony\Component\Form\DataMapperInterface;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
-use Symfony\Component\Form\Extension\Core\Type\DateTimeType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
 use Symfony\Component\Form\Extension\Core\Type\TimeType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
@@ -54,7 +53,7 @@ class BookingType extends AbstractType implements DataMapperInterface
 
         if ($booking->getStartDate() == null) {
             $monthStartAtrr = function($choice, $key,$value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$value < (int)$today->format("m")) {
                     $disabled = true;
@@ -62,7 +61,7 @@ class BookingType extends AbstractType implements DataMapperInterface
                 return $disabled ? ["disabled" => "disabled"] : [];
             };
             $dayStartAtrr = function($choice, $key, $value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$value < (int)$today->format("d")) {
                     $disabled = true;
@@ -71,7 +70,7 @@ class BookingType extends AbstractType implements DataMapperInterface
             };
 
             $hourStartAtrr = function($choice, $key, $value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$today->format("i") <= 45) {
                     if ((int)$value < (int)$today->format("H")) {
@@ -88,7 +87,7 @@ class BookingType extends AbstractType implements DataMapperInterface
             };
 
             $minuteStartAtrr = function($choice, $key, $value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$today->format("i") <= 45) {
                     if ((int)$value < (int)$today->format("i")) {
@@ -100,7 +99,7 @@ class BookingType extends AbstractType implements DataMapperInterface
             };
 
             $monthEndAtrr = function($choice, $key, $value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$value < (int)$today->format("m")) {
                     $disabled = true;
@@ -108,7 +107,7 @@ class BookingType extends AbstractType implements DataMapperInterface
                 return $disabled ? ["disabled" => "disabled"] : [];
             };
             $dayEndAtrr = function($choice, $key, $value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$value < (int)$today->format("d")) {
                     $disabled = true;
@@ -117,7 +116,7 @@ class BookingType extends AbstractType implements DataMapperInterface
             };
 
             $hourEndAtrr = function($choice, $key, $value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$today->format("i") < 30) {
                     if ((int)$value < (int)$today->format("H")) {
@@ -134,7 +133,7 @@ class BookingType extends AbstractType implements DataMapperInterface
             };
 
             $minuteEndAtrr = function($choice, $key, $value) {
-                $today = new \DateTime("now");
+                $today = new \DateTimeImmutable("now");
                 $disabled = false;
                 if ((int)$today->format("i") < 30) {
                     if ((int)$value < ((int)$today->format("i") +15)) {
@@ -561,8 +560,8 @@ class BookingType extends AbstractType implements DataMapperInterface
         }
         if ($forms['yearStart']->getData() !== null && $forms['monthStart']->getData() !== null && $forms['dayStart']->getData() !== null && $forms['hourStart']->getData() !== null && $forms['minuteStart']->getData() !== null &&
          $forms['yearEnd']->getData() !== null && $forms['monthEnd']->getData() !== null && $forms['dayEnd']->getData() !== null && $forms['hourEnd']->getData() !== null && $forms['minuteEnd']->getData() !== null) {
-            $dateStart = new \DateTime($forms['yearStart']->getData()."-".$forms['monthStart']->getData()."-".$forms['dayStart']->getData()." ".$forms['hourStart']->getData().":".$forms['minuteStart']->getData());
-            $dateEnd = new \DateTime($forms['yearEnd']->getData()."-".$forms['monthEnd']->getData()."-".$forms['dayEnd']->getData()." ".$forms['hourEnd']->getData().":".$forms['minuteEnd']->getData());
+            $dateStart = new \DateTimeImmutable($forms['yearStart']->getData()."-".$forms['monthStart']->getData()."-".$forms['dayStart']->getData()." ".$forms['hourStart']->getData().":".$forms['minuteStart']->getData());
+            $dateEnd = new \DateTimeImmutable($forms['yearEnd']->getData()."-".$forms['monthEnd']->getData()."-".$forms['dayEnd']->getData()." ".$forms['hourEnd']->getData().":".$forms['minuteEnd']->getData());
             $viewData->setStartDate($dateStart);
             $viewData->setEndDate($dateEnd);
         }

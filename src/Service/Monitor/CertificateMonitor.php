@@ -2,7 +2,7 @@
 
 namespace App\Service\Monitor;
 
-use DateTime;
+use DateTimeImmutable;
 use Exception;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -116,8 +116,8 @@ class CertificateMonitor implements ServiceMonitorInterface
 
             // Get expiration date
             $expiryTimestamp = $certData['validTo_time_t'];
-            $expiryDate = new DateTime('@' . $expiryTimestamp);
-            $now = new DateTime();
+            $expiryDate = new DateTimeImmutable('@' . $expiryTimestamp);
+            $now = new DateTimeImmutable();
             $daysRemaining = $now->diff($expiryDate)->days;
 
             $result['expires_at'] = $expiryDate->format('Y-m-d H:i:s');

@@ -72,10 +72,10 @@ class InvitationController extends Controller
 
         $user = $this->getUser();
         if ($user->isAdministrator()) {
-            $codes = $this->invitationCodeRepository->findCodesGroupByLab(new \DateTime(), $search);
+            $codes = $this->invitationCodeRepository->findCodesGroupByLab(new \DateTimeImmutable(), $search);
         }
         else {
-            $codes = $this->invitationCodeRepository->findCodesByAuthorGroupAndLab(new \DateTime(), $search, $user);
+            $codes = $this->invitationCodeRepository->findCodesByAuthorGroupAndLab(new \DateTimeImmutable(), $search, $user);
         }
 
         $limit = $request->query->get('limit', 10);
@@ -246,7 +246,7 @@ class InvitationController extends Controller
             throw new AccessDeniedHttpException("Access denied.");
         }
 
-        $invitationCodes = $this->invitationCodeRepository->findExpiredCodeInstances(new \DateTime());
+        $invitationCodes = $this->invitationCodeRepository->findExpiredCodeInstances(new \DateTimeImmutable());
         $guests = [];
         $deviceInstances = [];
 
@@ -296,7 +296,7 @@ class InvitationController extends Controller
             throw new AccessDeniedHttpException("Access denied.");
         }
 
-        $invitationCodes = $this->invitationCodeRepository->findExpiredCodes(new \DateTime());
+        $invitationCodes = $this->invitationCodeRepository->findExpiredCodes(new \DateTimeImmutable());
 
         if ('json' === $request->getRequestFormat()) {
             return $this->json($invitationCodes, 200, [], []);

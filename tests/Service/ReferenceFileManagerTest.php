@@ -399,10 +399,10 @@ class ReferenceFileManagerTest extends TestCase
 
         $this->assertTrue($manager->isCopyStale($workerFile));
 
-        $workerFile->setLastVerifiedAt(new \DateTime());
+        $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
         $this->assertFalse($manager->isCopyStale($workerFile));
 
-        $workerFile->setLastVerifiedAt(new \DateTime('-601 seconds'));
+        $workerFile->setLastVerifiedAt(new \DateTimeImmutable('-601 seconds'));
         $this->assertTrue($manager->isCopyStale($workerFile));
 
         $workerFile->setStatus(WorkerFile::STATUS_ERROR);
@@ -413,7 +413,7 @@ class ReferenceFileManagerTest extends TestCase
     {
         $reference = new ReferenceFile(ReferenceFile::TYPE_ISO, 'debian.iso', 'rev-1');
         $reference->setStatus(ReferenceFile::STATUS_FRONT_PURGED);
-        $reference->setFrontPurgedAt(new \DateTime('-1 hour'));
+        $reference->setFrontPurgedAt(new \DateTimeImmutable('-1 hour'));
         // Pas de fichier front : le staging a déjà été purgé après distribution.
         $this->assertFileDoesNotExist($this->isoDirectory.'/debian.iso');
 

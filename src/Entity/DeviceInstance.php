@@ -65,9 +65,9 @@ class DeviceInstance extends Instance
      * device instances stuck in "starting" (worker never replied).
      * Internal only, never serialized.
      */
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Exclude]
-    private ?\DateTime $stateChangedAt = null;
+    private ?\DateTimeImmutable $stateChangedAt = null;
 
      #[ORM\OneToMany(targetEntity: 'App\Entity\ControlProtocolTypeInstance', mappedBy: 'deviceInstance', cascade: ['persist'])]
     #[Serializer\Groups(['api_get_lab_instance', 'api_get_device_instance', 'worker', 'sandbox'])]
@@ -82,7 +82,7 @@ class DeviceInstance extends Instance
     {
         parent::__construct();
         $this->state = InstanceState::STOPPED;
-        $this->stateChangedAt = new \DateTime();
+        $this->stateChangedAt = new \DateTimeImmutable();
         $this->networkInterfaceInstances = new ArrayCollection();
         $this->controlProtocolTypeInstances = new ArrayCollection();
     }
@@ -239,13 +239,13 @@ class DeviceInstance extends Instance
     {
         if ($this->state !== $state) {
             $this->state = $state;
-            $this->stateChangedAt = new \DateTime();
+            $this->stateChangedAt = new \DateTimeImmutable();
         }
 
         return $this;
     }
 
-    public function getStateChangedAt(): ?\DateTime
+    public function getStateChangedAt(): ?\DateTimeInterface
     {
         return $this->stateChangedAt;
     }

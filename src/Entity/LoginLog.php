@@ -36,7 +36,7 @@ class LoginLog
     #[ORM\Column(type: 'string', length: 30)]
     private $login_type;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     private $created_at;
 
     public function getId(): ?int

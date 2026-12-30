@@ -484,7 +484,7 @@ class GroupController extends Controller
         if ($groupForm->isSubmitted() && $groupForm->isValid()) {
             /** @var Group $group */
             $group = $groupForm->getData();
-            $group->setUpdatedAt(new \DateTime());
+            $group->setUpdatedAt(new \DateTimeImmutable());
 
             $entityManager = $this->entityManager;
             $entityManager->persist($group);
@@ -528,7 +528,7 @@ class GroupController extends Controller
 
         if ($parent === null || $parent->getId() !== $group->getId()) {
             $group->setParent($parent);
-            $group->setUpdatedAt(new \DateTime());
+            $group->setUpdatedAt(new \DateTimeImmutable());
 
             $entityManager = $this->entityManager;
             $entityManager->persist($group);

@@ -2,7 +2,7 @@
 
 namespace App\Entity;
 
-use DateTime;
+use DateTimeImmutable;
 use Exception;
 use App\Utils\Uuid;
 use Doctrine\ORM\Mapping as ORM;
@@ -31,11 +31,11 @@ class Group implements InstancierInterface
     #[Serializer\Groups(['api_groups', 'api_get_group'])]
     private $users;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_groups', 'api_get_group'])]
     private $createdAt;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_groups', 'api_get_group'])]
     private $updatedAt;
 
@@ -100,8 +100,8 @@ class Group implements InstancierInterface
     public function __construct()
     {
         $this->users = new ArrayCollection();
-        $this->createdAt = new \DateTime();
-        $this->updatedAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
+        $this->updatedAt = new \DateTimeImmutable();
         $this->children = new ArrayCollection();
         $this->uuid = (string) new Uuid();
         $this->labInstances = new ArrayCollection();

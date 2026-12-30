@@ -110,15 +110,15 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, Instanc
     #[Serializer\Exclude]
     private $profilePictureFilename;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Groups(['api_users', 'api_get_user'])]
     private $createdAt;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Groups(['api_users', 'api_get_user'])]
     private $lastActivity;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Groups(['api_users', 'api_get_user'])]
     private $registrationEndDate;
 
@@ -146,7 +146,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, Instanc
         $this->labInstances = new ArrayCollection();
         $this->createdLabs = new ArrayCollection();
         $this->createdDevices = new ArrayCollection();
-        $this->createdAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
         $this->ownedGroups = new ArrayCollection();
         $this->_groups = new ArrayCollection();
         $this->uuid = (string) new Uuid();
@@ -154,7 +154,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, Instanc
         
         // Initialiser la date de fin d'inscription au 31 août de l'année suivante
         $nextYear = (int) $this->createdAt->format('Y') + 1;
-        $this->registrationEndDate = new \DateTime($nextYear . '-08-31 23:59:59');
+        $this->registrationEndDate = new \DateTimeImmutable($nextYear . '-08-31 23:59:59');
     }
 
     public function getId(): ?int
@@ -524,7 +524,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, Instanc
             return false;
         }
 
-        return new \DateTime() > $this->registrationEndDate;
+        return new \DateTimeImmutable() > $this->registrationEndDate;
     }
 
     /**

@@ -21,6 +21,12 @@ class SecurityControllerTest extends WebTestCase
 
         $this->client->enableProfiler();
 
+        // Le reset de mot de passe est throttlé (fix H12) via des compteurs
+        // stockés dans le pool "cache.app" persistant (TTL 1h). On purge le
+        // pool pour que le test ne dépende pas du nombre de fois où la suite
+        // de tests a été lancée dans l'heure.
+        static::getContainer()->get('cache.app')->clear();
+
         $form = $crawler->selectButton('form[submit]')->form();
         $form['form[email]'] = 'root@localhost';
         $crawler = $this->client->submit($form);

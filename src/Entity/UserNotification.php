@@ -35,12 +35,12 @@ class UserNotification
     #[ORM\Column(type: 'boolean')]
     private bool $isRead = false;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     private \DateTimeInterface $createdAt;
 
     public function __construct()
     {
-        $this->createdAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
     }
 
     // Getters and Setters

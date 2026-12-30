@@ -2,7 +2,7 @@
 
 namespace App\Service\Instance;
 
-use DateTime;
+use DateTimeImmutable;
 use ErrorException;
 use App\Entity\Device;
 use App\Entity\DeviceInstance;
@@ -249,9 +249,8 @@ class InstanceManager
 
                 if ($lab->getHasTimer() == true) {
                     $timer = $lab->getTimer();
-                    $date = new \DateTime();
                     //$this->logger->debug("[InstanceManager:create]::Timer of the lab ".$timer);
-                    $date->add(new \DateInterval('PT' . $timer . 'S'));
+                    $date = (new \DateTimeImmutable())->add(new \DateInterval('PT' . $timer . 'S'));
                     $labInstance->setTimerEnd($date);
                 }
 
@@ -618,7 +617,7 @@ class InstanceManager
         $hypervisor=$device->getHypervisor();
         $operatingSystem = $device->getOperatingSystem();
 
-        $now = new DateTime();
+        $now = new DateTimeImmutable();
         $imageName = transliterator_transliterate('Any-Latin; Latin-ASCII; [^A-Za-z0-9_] remove; Lower()', $name);
         $id = uniqid();
         $imageName .= '_' . $now->format('YmdHis') . '_' . substr($id, strlen($id) -3, strlen($id) -1);
@@ -684,7 +683,7 @@ class InstanceManager
         $uuid = $labInstance->getUuid();
         $this->logger->info('Exporting lab instance with UUID ' . $uuid . '.');
 
-        $now = new DateTime();
+        $now = new DateTimeImmutable();
 
         $lab = $this->copyLab($labInstance->getLab(), $name);
 

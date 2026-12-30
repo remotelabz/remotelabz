@@ -19,7 +19,7 @@ class PasswordResetRequest
     #[ORM\Column(type: 'string', length: 255)]
     private $token;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     private $createdAt;
 
     public function getId(): ?int

@@ -49,10 +49,10 @@ class WorkerFile
     #[ORM\Column(name: 'last_error', type: 'text', nullable: true)]
     private ?string $lastError = null;
 
-    #[ORM\Column(name: 'copied_at', type: 'datetime', nullable: true)]
+    #[ORM\Column(name: 'copied_at', type: 'datetime_immutable', nullable: true)]
     private ?\DateTimeInterface $copiedAt = null;
 
-    #[ORM\Column(name: 'last_verified_at', type: 'datetime', nullable: true)]
+    #[ORM\Column(name: 'last_verified_at', type: 'datetime_immutable', nullable: true)]
     private ?\DateTimeInterface $lastVerifiedAt = null;
 
     public function getId(): ?int

@@ -23,7 +23,7 @@ class InvitationCodeImportType extends AbstractType
             ->add('duration', DateTimeType::class, [
                 'widget' => 'single_text',
                 'html5' => true,
-                'data' => new \DateTime('tomorrow 00:00'),
+                'data' => new \DateTimeImmutable('tomorrow 00:00'),
                 'attr' => [
                     'class' => 'form-control'
                 ],
