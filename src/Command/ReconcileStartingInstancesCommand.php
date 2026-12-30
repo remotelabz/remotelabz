@@ -85,8 +85,7 @@ class ReconcileStartingInstancesCommand extends Command
             return Command::FAILURE;
         }
 
-        $threshold = new \DateTime();
-        $threshold->modify('-'.$minAge.' minutes');
+        $threshold = (new \DateTimeImmutable())->modify('-'.$minAge.' minutes');
 
         $stuckInstances = $this->deviceInstanceRepository->findStuckStartingBefore($threshold);
 
@@ -100,7 +99,7 @@ class ReconcileStartingInstancesCommand extends Command
         foreach ($stuckInstances as $deviceInstance) {
             $uuid = $deviceInstance->getUuid();
             $since = $deviceInstance->getStateChangedAt();
-            $since = $since instanceof \DateTime ? $since->format('Y-m-d H:i:s') : 'unknown';
+            $since = $since instanceof \DateTimeInterface ? $since->format('Y-m-d H:i:s') : 'unknown';
 
             if ($dryRun) {
                 $io->writeln(sprintf('  [dry-run] %s (last state change: %s)', $uuid, $since));

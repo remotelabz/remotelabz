@@ -371,7 +371,7 @@ class LabControllerTest extends AuthenticatedWebTestCase
         $guest->setCode(strtoupper(bin2hex(random_bytes(4))));
         $guest->setMail('guest-'.bin2hex(random_bytes(3)).'@localhost');
         $guest->setLab($entityManager->getRepository(Lab::class)->find($labId));
-        $guest->setExpiryDate(new \DateTime('tomorrow 00:00'));
+        $guest->setExpiryDate(new \DateTimeImmutable('tomorrow 00:00'));
         $entityManager->persist($guest);
         $entityManager->flush();
 

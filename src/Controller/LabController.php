@@ -380,7 +380,7 @@ class LabController extends Controller
         $bookings = $this->bookingRepository->findBy(["lab" => $lab],['startDate'=>'ASC']);
         $hasBooking = false;
         foreach ($bookings as $booking) {
-            $now = new \DateTime("now");
+            $now = new \DateTimeImmutable("now");
             if ($booking->getStartDate() <= $now && $now < $booking->getEndDate()) {
                 $hasBooking = ['uuid' => $booking->getOwner()->getUuid(), 'type' => $booking->getReservedFor()];
                 break;
@@ -967,7 +967,7 @@ class LabController extends Controller
         }
 
         $entityManager = $this->entityManager;
-        $lab->setLastUpdated(new \DateTime());
+        $lab->setLastUpdated(new \DateTimeImmutable());
         $entityManager->persist($new_device);
         $lab->addDevice($new_device);
         $entityManager->persist($lab);
@@ -1031,7 +1031,7 @@ class LabController extends Controller
             try {
                 /** @var Lab $lab */
                 $lab = $labForm->getData();
-                $lab->setLastUpdated(new \DateTime());
+                $lab->setLastUpdated(new \DateTimeImmutable());
                 $entityManager->persist($lab);
                 $entityManager->flush();
 

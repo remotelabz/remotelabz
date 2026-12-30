@@ -119,7 +119,7 @@ final class LabShareManager
             $share
                 ->setSharedWith($item['sharedWith'])
                 ->setGroup($item['group'])
-                ->setCreatedAt(new \DateTime());
+                ->setCreatedAt(new \DateTimeImmutable());
             $lab->addShare($share);
         }
 

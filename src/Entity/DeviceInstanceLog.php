@@ -2,6 +2,7 @@
 
 namespace App\Entity;
 
+use App\Repository\DeviceInstanceLogRepository;
 use Doctrine\ORM\Mapping as ORM;
 use JMS\Serializer\Annotation as Serializer;
 
@@ -16,7 +17,7 @@ class DeviceInstanceLog
     #[ORM\Column(type: 'text')]
     private $content;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     private $createdAt;
 
     #[ORM\ManyToOne(targetEntity: DeviceInstance::class, inversedBy: 'logs', cascade: ['persist', 'remove'])]
@@ -34,7 +35,7 @@ class DeviceInstanceLog
     const SCOPE_PRIVATE = "private";
 
     public function __construct() {
-        $this->createdAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
         // log is private by default
         $this->scope = self::SCOPE_PRIVATE;
     }

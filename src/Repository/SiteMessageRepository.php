@@ -29,7 +29,7 @@ class SiteMessageRepository extends ServiceEntityRepository
             ->andWhere('m.expiresAt IS NULL OR m.expiresAt > :now')
             ->setParameter('type', SiteMessage::TYPE_GENERAL)
             ->setParameter('active', true)
-            ->setParameter('now', new \DateTime())
+            ->setParameter('now', new \DateTimeImmutable())
             ->orderBy('m.updatedAt', SortDirection::Descending)
             ->setMaxResults(1)
             ->getQuery()
@@ -50,7 +50,7 @@ class SiteMessageRepository extends ServiceEntityRepository
             ->andWhere('m.expiresAt IS NULL OR m.expiresAt > :now')
             ->setParameter('type', SiteMessage::TYPE_INFORMATION)
             ->setParameter('active', true)
-            ->setParameter('now', new \DateTime())
+            ->setParameter('now', new \DateTimeImmutable())
             ->orderBy('m.createdAt', SortDirection::Descending)
             ->getQuery()
             ->getResult();

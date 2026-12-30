@@ -2,7 +2,7 @@
 
 namespace App\Security;
 
-use DateTime;
+use DateTimeImmutable;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -339,11 +339,11 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
             /*$user = $token->getUser();
 
             $jwtToken = $this->JWTManager->create($user);
-            $now = new DateTime();
+            $now = new DateTimeImmutable();
             $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + 24 * 3600);
 
             $response->headers->setCookie($jwtTokenCookie);
-            $user->setLastActivity(new DateTime());
+            $user->setLastActivity(new DateTimeImmutable());
             $this->entityManager->persist($user);
             $this->entityManager->flush();
 
@@ -362,12 +362,12 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
             $user = $token->getUser();
 
             $jwtToken = $this->JWTManager->create($user);
-            $now = new DateTime();
+            $now = new DateTimeImmutable();
             // SECURITY FIX (M12): cookie lifetime must match the JWT TTL.
             $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + LoginFormAuthenticator::JWT_COOKIE_TTL);
 
             $response->headers->setCookie($jwtTokenCookie);
-            $user->setLastActivity(new DateTime());
+            $user->setLastActivity(new DateTimeImmutable());
             $this->entityManager->persist($user);
             $this->entityManager->flush();
 
@@ -388,7 +388,7 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
             ]);
             if ($this->loginNotificationService) {
                 $this->loginNotificationService->logLogin($user->getEmail(), $user->getFirstName(), $user->getLastName(), $ip, $userAgent, 'shibboleth');
-                $this->loginNotificationService->sendNotificationEmail($user->getEmail(), $user->getFirstName(), $ip, $userAgent, 'shibboleth', new DateTime());
+                $this->loginNotificationService->sendNotificationEmail($user->getEmail(), $user->getFirstName(), $ip, $userAgent, 'shibboleth', new DateTimeImmutable());
             }
 
             return $response;

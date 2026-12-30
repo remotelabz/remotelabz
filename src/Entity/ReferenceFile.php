@@ -62,16 +62,16 @@ class ReferenceFile
     #[ORM\Column(type: 'string', length: 36, columnDefinition: 'CHAR(36) NOT NULL')]
     private string $revision;
 
-    #[ORM\Column(name: 'front_purged_at', type: 'datetime', nullable: true)]
+    #[ORM\Column(name: 'front_purged_at', type: 'datetime_immutable', nullable: true)]
     private ?\DateTimeInterface $frontPurgedAt = null;
 
     #[ORM\Column(type: 'string', length: 24)]
     private string $status = self::STATUS_STAGED;
 
-    #[ORM\Column(name: 'created_at', type: 'datetime')]
+    #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
     private \DateTimeInterface $createdAt;
 
-    #[ORM\Column(name: 'updated_at', type: 'datetime')]
+    #[ORM\Column(name: 'updated_at', type: 'datetime_immutable')]
     private \DateTimeInterface $updatedAt;
 
     /**
@@ -82,7 +82,7 @@ class ReferenceFile
 
     public function __construct(string $fileType, string $filename, string $revision)
     {
-        $now = new \DateTime();
+        $now = new \DateTimeImmutable();
         $this->fileType = $fileType;
         $this->filename = $filename;
         $this->revision = $revision;
@@ -216,7 +216,7 @@ class ReferenceFile
 
     public function touchUpdatedAt(): self
     {
-        $this->updatedAt = new \DateTime();
+        $this->updatedAt = new \DateTimeImmutable();
 
         return $this;
     }

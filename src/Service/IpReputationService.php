@@ -90,7 +90,7 @@ class IpReputationService
             if (!$reputation) {
                 $reputation = new IpReputation();
                 $reputation->setIp($ip);
-                $reputation->setCreatedAt(new \DateTime());
+                $reputation->setCreatedAt(new \DateTimeImmutable());
                 $this->entityManager->persist($reputation);
             }
 
@@ -182,7 +182,7 @@ class IpReputationService
             return;
         }
 
-        $reputation->setLastAlertedAt(new \DateTime());
+        $reputation->setLastAlertedAt(new \DateTimeImmutable());
 
         try {
             $this->entityManager->flush();
@@ -260,7 +260,7 @@ class IpReputationService
      */
     private function applyData(IpReputation $reputation, ?array $data): void
     {
-        $reputation->setLastCheckedAt(new \DateTime());
+        $reputation->setLastCheckedAt(new \DateTimeImmutable());
 
         if (!$data) {
             return;

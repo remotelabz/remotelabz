@@ -77,10 +77,10 @@ class IpReputationServiceTest extends TestCase
     {
         $reputation = new IpReputation();
         $reputation->setIp('203.0.113.10');
-        $reputation->setCreatedAt(new \DateTime('-1 day'));
-        $reputation->setLastCheckedAt(new \DateTime('-2 days'));
+        $reputation->setCreatedAt(new \DateTimeImmutable('-1 day'));
+        $reputation->setLastCheckedAt(new \DateTimeImmutable('-2 days'));
         $reputation->setAbuseScore(90);
-        $alertedAt = new \DateTime('-1 hour');
+        $alertedAt = new \DateTimeImmutable('-1 hour');
         $reputation->setLastAlertedAt($alertedAt);
 
         $this->reputationRepository->method('findOneBy')->willReturn($reputation);
@@ -98,8 +98,8 @@ class IpReputationServiceTest extends TestCase
     {
         $reputation = new IpReputation();
         $reputation->setIp('203.0.113.10');
-        $reputation->setCreatedAt(new \DateTime('-1 day'));
-        $reputation->setLastCheckedAt(new \DateTime('-2 days'));
+        $reputation->setCreatedAt(new \DateTimeImmutable('-1 day'));
+        $reputation->setLastCheckedAt(new \DateTimeImmutable('-2 days'));
         $reputation->setAbuseScore(90);
 
         $this->reputationRepository->method('findOneBy')->willReturn($reputation);

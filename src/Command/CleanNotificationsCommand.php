@@ -107,8 +107,7 @@ class CleanNotificationsCommand extends Command
         ];
 
         try {
-            $cutoffDate = new \DateTime();
-            $cutoffDate->modify("-{$days} days");
+            $cutoffDate = (new \DateTimeImmutable())->modify("-{$days} days");
 
             $qb = $this->entityManager
                 ->createQueryBuilder()

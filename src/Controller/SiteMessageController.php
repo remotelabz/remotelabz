@@ -77,8 +77,8 @@ class SiteMessageController extends AbstractController
             $this->sanitize($message, $isAdmin);
             $this->applyExpiryOffset($message);
             $message->setCreatedBy($this->getUser() ? $this->getUser()->getEmail() : null);
-            $message->setCreatedAt(new \DateTime());
-            $message->setUpdatedAt(new \DateTime());
+            $message->setCreatedAt(new \DateTimeImmutable());
+            $message->setUpdatedAt(new \DateTimeImmutable());
 
             $this->entityManager->persist($message);
             $this->entityManager->flush();
@@ -109,7 +109,7 @@ class SiteMessageController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             $this->sanitize($message, $isAdmin);
             $this->applyExpiryOffset($message);
-            $message->setUpdatedAt(new \DateTime());
+            $message->setUpdatedAt(new \DateTimeImmutable());
 
             $this->entityManager->flush();
 
@@ -136,7 +136,7 @@ class SiteMessageController extends AbstractController
         }
 
         $message->setActive(!$message->isActive());
-        $message->setUpdatedAt(new \DateTime());
+        $message->setUpdatedAt(new \DateTimeImmutable());
         $this->entityManager->flush();
 
         $this->addFlashMsgSuccess($request->getSession(), 'Message ' . ($message->isActive() ? 'activated' : 'deactivated') . '.');
@@ -189,8 +189,7 @@ class SiteMessageController extends AbstractController
             return;
         }
 
-        $utc = clone $expiresAt;
-        $utc->modify(($offsetMinutes >= 0 ? '-' : '+').abs($offsetMinutes).' minutes');
+        $utc = $expiresAt->modify(($offsetMinutes >= 0 ? '-' : '+').abs($offsetMinutes).' minutes');
         $message->setExpiresAt($utc);
     }
 

@@ -52,7 +52,7 @@ class DeviceTestDataFixtures extends AbstractFixture
                 ->setOperatingSystem($this->resolve($manager, OperatingSystem::class, $data['operatingSystem'], $cache))
                 ->setType($data['type'])
                 ->setHypervisor($this->resolve($manager, Hypervisor::class, $data['hypervisor'], $cache))
-                ->setCreatedAt(new \DateTime())
+                ->setCreatedAt(new \DateTimeImmutable())
                 ->setIsTemplate(true)
                 ->setNbCpu(1)
                 ->addControlProtocolType($this->resolve($manager, ControlProtocolType::class, $data['protocol'], $cache))

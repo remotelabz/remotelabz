@@ -32,11 +32,11 @@ class Booking implements InstanciableInterface
     #[Serializer\Groups(['api_get_lab', 'api_get_booking'])]
     private string $uuid;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_get_lab', 'api_get_booking'])]
     private $startDate;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_get_lab', 'api_get_booking'])]
     private $endDate;
 

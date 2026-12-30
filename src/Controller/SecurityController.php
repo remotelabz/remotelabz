@@ -2,7 +2,7 @@
 
 namespace App\Controller;
 
-use DateTime;
+use DateTimeImmutable;
 use App\Form\NewPasswordType;
 use App\Service\GitVersionService;
 use App\Service\RemoteVersionService;
@@ -281,7 +281,7 @@ class SecurityController extends AbstractController
                 $passwordResetRequest
                     ->setUser($user)
                     ->setToken($token)
-                    ->setCreatedAt(new DateTime())
+                    ->setCreatedAt(new DateTimeImmutable())
                 ;
 
                 $entityManager->persist($passwordResetRequest);
@@ -333,7 +333,7 @@ class SecurityController extends AbstractController
         $invalidToken = (null === $passwordResetRequest);
 
         if (!$invalidToken) {
-            $now = new DateTime();
+            $now = new DateTimeImmutable();
             $createdAt = $passwordResetRequest->getCreatedAt();
             $diffInMinutes = ($now->getTimestamp() - $createdAt->getTimestamp()) / 60;
             $expiredToken = ($diffInMinutes > 30);

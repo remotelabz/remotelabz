@@ -50,7 +50,7 @@ class LoginNotificationService
         $log->setBrowser($parsed['browser']);
         $log->setOs($parsed['os']);
         $log->setLoginType($loginType);
-        $log->setCreatedAt(new \DateTime());
+        $log->setCreatedAt(new \DateTimeImmutable());
 
         $this->entityManager->persist($log);
         $this->entityManager->flush();
@@ -62,7 +62,7 @@ class LoginNotificationService
         }
     }
 
-    public function sendNotificationEmail(string $email, ?string $firstName, string $ip, string $userAgent, string $loginType, \DateTime $loginDate): void
+    public function sendNotificationEmail(string $email, ?string $firstName, string $ip, string $userAgent, string $loginType, \DateTimeInterface $loginDate): void
     {
         $parsed = $this->parseUserAgent($userAgent);
 
@@ -99,7 +99,7 @@ class LoginNotificationService
         }
     }
 
-    public function shouldSendEmail(User $user, string $loginType, \DateTime $since): bool
+    public function shouldSendEmail(User $user, string $loginType, \DateTimeInterface $since): bool
     {
         $recentLogs = $this->entityManager->getRepository(LoginLog::class)
             ->createQueryBuilder('l')

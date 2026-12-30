@@ -24,13 +24,13 @@ class IpReputation
     #[ORM\Column(type: 'string', length: 2, nullable: true)]
     private $country_code;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     private $last_checked_at;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     private $last_alerted_at;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     private $created_at;
 
     public function getId(): ?int

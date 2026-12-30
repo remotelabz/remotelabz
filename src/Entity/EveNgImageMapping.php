@@ -41,7 +41,7 @@ class EveNgImageMapping
     #[Serializer\Groups(['api_eve_ng_image_mapping'])]
     private ?OperatingSystem $operatingSystem = null;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_eve_ng_image_mapping'])]
     private \DateTimeInterface $createdAt;
 
@@ -52,7 +52,7 @@ class EveNgImageMapping
 
     public function __construct()
     {
-        $this->createdAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
     }
 
     public function getId(): ?int

@@ -2,7 +2,7 @@
 
 namespace App\Controller;
 
-use DateTime;
+use DateTimeImmutable;
 use App\Entity\Device;
 use App\Entity\User;
 use App\Entity\NetworkInterface;
@@ -712,7 +712,7 @@ class DeviceController extends Controller
             }
             $device->setAuthor($this->getUser());
             $device->setVirtuality($virtuality);
-            $device->setCreatedAt(new DateTime());
+            $device->setCreatedAt(new DateTimeImmutable());
             // The type cannot be null but it is update with the function setDeviceHypervisorToOS
             // The update can be work only if the device is created so we add a fake value here
             // to avoid a crash
@@ -1022,7 +1022,7 @@ class DeviceController extends Controller
         else{
             $device->setNbCpu(1);
         }
-        $device->setCreatedAt(new \DateTime());
+        $device->setCreatedAt(new \DateTimeImmutable());
         $device->setTemplate($data['template']);
         $device->setModel($data['model']);
         
@@ -1218,7 +1218,7 @@ class DeviceController extends Controller
                 //$this->logger->debug($device->getName()." has control protocol ".$proto->getName());
             }
             
-            $device->setLastUpdated(new DateTime());
+            $device->setLastUpdated(new DateTimeImmutable());
             //Check validity of cpu number with other parameters
             $total=1;
             if ($device->getNbCore()!=0)
@@ -1828,7 +1828,7 @@ class DeviceController extends Controller
         }
 
         $lab = $deviceEditorData->getDevice()->getLabs()[0];
-        $lab->setLastUpdated(new \DateTime());
+        $lab->setLastUpdated(new \DateTimeImmutable());
 
         $entityManager = $this->entityManager;
         $entityManager->persist($deviceEditorData);
@@ -1871,7 +1871,7 @@ class DeviceController extends Controller
             
         }
 
-        $lab->setLastUpdated(new \DateTime());       
+        $lab->setLastUpdated(new \DateTimeImmutable());       
         
         $entityManager->persist($lab);
         $entityManager->flush();

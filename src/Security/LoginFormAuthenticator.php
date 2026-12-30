@@ -2,7 +2,7 @@
 
 namespace App\Security;
 
-use DateTime;
+use DateTimeImmutable;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -161,11 +161,11 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
 
         if ( ($this->maintenance && in_array('ROLE_SUPER_ADMINISTRATOR',$user->getRoles())) || !$this->maintenance ) {
             $jwtToken = $this->JWTManager->create($user);
-            $now = new DateTime();
+            $now = new DateTimeImmutable();
             $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + self::JWT_COOKIE_TTL);
 
             $response->headers->setCookie($jwtTokenCookie);
-            $user->setLastActivity(new DateTime());
+            $user->setLastActivity(new DateTimeImmutable());
             $this->entityManager->persist($user);
             $this->entityManager->flush();
 
@@ -188,8 +188,8 @@ class LoginFormAuthenticator extends AbstractLoginFormAuthenticator
             // SECURITY FIX (M8): apply the notification throttle so repeated
             // logins do not spam the user and third-party IP services
             // (at most one notification e-mail per hour).
-            if ($this->loginNotificationService->shouldSendEmail($user, 'form', new DateTime('-1 hour'))) {
-                $this->loginNotificationService->sendNotificationEmail($user->getEmail(), $user->getFirstName(), $ip, $userAgent, 'form', new DateTime());
+            if ($this->loginNotificationService->shouldSendEmail($user, 'form', new DateTimeImmutable('-1 hour'))) {
+                $this->loginNotificationService->sendNotificationEmail($user->getEmail(), $user->getFirstName(), $ip, $userAgent, 'form', new DateTimeImmutable());
             }
 
             // SECURITY FIX (M2): only accept relative, same-origin redirect

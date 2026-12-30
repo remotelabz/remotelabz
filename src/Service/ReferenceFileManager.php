@@ -229,7 +229,7 @@ class ReferenceFileManager
             $reference->setOrigin(ReferenceFile::TYPE_LXC === $type
                 ? ReferenceFile::ORIGIN_LXC_BASE
                 : ReferenceFile::ORIGIN_WORKER_EXPORT);
-            $reference->setFrontPurgedAt(new \DateTime());
+            $reference->setFrontPurgedAt(new \DateTimeImmutable());
             $reference->setStatus(ReferenceFile::STATUS_MISSING);
         }
 
@@ -281,7 +281,7 @@ class ReferenceFileManager
             $workerFile->setStatus(WorkerFile::STATUS_COPYING);
             $workerFile->setSource('front');
             $workerFile->setLastError(null);
-            $workerFile->setLastVerifiedAt(new \DateTime());
+            $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
             $workerFile->incrementAttempts();
             $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTING);
             $this->entityManager->persist($workerFile);
@@ -320,7 +320,7 @@ class ReferenceFileManager
         $workerFile->setStatus(WorkerFile::STATUS_COPYING);
         $workerFile->setSource('front');
         $workerFile->setLastError(null);
-        $workerFile->setLastVerifiedAt(new \DateTime());
+        $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
         $workerFile->incrementAttempts();
         $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTING);
         $reference->touchUpdatedAt();
@@ -341,7 +341,7 @@ class ReferenceFileManager
         $workerFile->setStatus(WorkerFile::STATUS_COPYING);
         $workerFile->setSource('worker:'.$source->getIPv4());
         $workerFile->setLastError(null);
-        $workerFile->setLastVerifiedAt(new \DateTime());
+        $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
         $workerFile->incrementAttempts();
         $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTING);
         $reference->touchUpdatedAt();
@@ -516,8 +516,8 @@ class ReferenceFileManager
             $workerFile->setObservedSha256($sha256);
         }
         $workerFile->setLastError(null);
-        $workerFile->setCopiedAt(new \DateTime());
-        $workerFile->setLastVerifiedAt(new \DateTime());
+        $workerFile->setCopiedAt(new \DateTimeImmutable());
+        $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
         $reference->touchUpdatedAt();
         $this->entityManager->persist($workerFile);
 
@@ -583,7 +583,7 @@ class ReferenceFileManager
             $workerFile->incrementAttempts();
         }
         $workerFile->setLastError($error ?: 'unknown error');
-        $workerFile->setLastVerifiedAt(new \DateTime());
+        $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
         $reference->touchUpdatedAt();
         $this->entityManager->persist($workerFile);
         $this->refreshReferenceStatus($reference);
@@ -632,7 +632,7 @@ class ReferenceFileManager
         if (null !== $workerFile) {
             $workerFile->setStatus(WorkerFile::STATUS_DELETED);
             $workerFile->setLastError(null);
-            $workerFile->setLastVerifiedAt(new \DateTime());
+            $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
             $this->entityManager->persist($workerFile);
         }
 
@@ -652,9 +652,9 @@ class ReferenceFileManager
         $workerFile->setObservedSize($size);
         $workerFile->setLastError(null);
         if (null === $workerFile->getCopiedAt()) {
-            $workerFile->setCopiedAt(new \DateTime());
+            $workerFile->setCopiedAt(new \DateTimeImmutable());
         }
-        $workerFile->setLastVerifiedAt(new \DateTime());
+        $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
         $this->entityManager->persist($workerFile);
         $this->refreshReferenceStatus($reference);
 
@@ -748,7 +748,7 @@ class ReferenceFileManager
             ]);
         }
 
-        $reference->setFrontPurgedAt(new \DateTime());
+        $reference->setFrontPurgedAt(new \DateTimeImmutable());
         $reference->setStatus(ReferenceFile::STATUS_FRONT_PURGED);
         $reference->touchUpdatedAt();
         $this->entityManager->persist($reference);
@@ -778,7 +778,7 @@ class ReferenceFileManager
 
         $reference->setStatus(ReferenceFile::STATUS_DELETED);
         if (null === $reference->getFrontPurgedAt()) {
-            $reference->setFrontPurgedAt(new \DateTime());
+            $reference->setFrontPurgedAt(new \DateTimeImmutable());
         }
         $reference->touchUpdatedAt();
 
@@ -890,7 +890,7 @@ class ReferenceFileManager
             $existingNew = $this->referenceFileRepository->findOneByTypeAndFilename($type, $newFilename);
             if (null !== $existingNew && $existingNew->getId() !== $reference->getId()) {
                 $existingNew->setStatus(ReferenceFile::STATUS_DELETED);
-                $existingNew->setFrontPurgedAt(new \DateTime());
+                $existingNew->setFrontPurgedAt(new \DateTimeImmutable());
                 $existingNew->touchUpdatedAt();
             }
             $reference->setFilename($newFilename);
@@ -911,7 +911,7 @@ class ReferenceFileManager
             }
         } else {
             if (null === $reference->getFrontPurgedAt()) {
-                $reference->setFrontPurgedAt(new \DateTime());
+                $reference->setFrontPurgedAt(new \DateTimeImmutable());
             }
             $reference->setStatus(ReferenceFile::STATUS_FRONT_PURGED);
         }
@@ -980,7 +980,7 @@ class ReferenceFileManager
         $reference->setSourceWorkerIp($sourceWorkerIp);
         $reference->setStatus(ReferenceFile::STATUS_DISTRIBUTED);
         // Le fichier n'a jamais été stocké sur le front.
-        $reference->setFrontPurgedAt($reference->getFrontPurgedAt() ?? new \DateTime());
+        $reference->setFrontPurgedAt($reference->getFrontPurgedAt() ?? new \DateTimeImmutable());
         $reference->touchUpdatedAt();
 
         if (null !== $sourceWorkerIp && '' !== $sourceWorkerIp) {
@@ -989,8 +989,8 @@ class ReferenceFileManager
                 $workerFile = $this->ensureWorkerFile($reference, $worker, 'worker:'.$sourceWorkerIp);
                 $workerFile->setStatus(WorkerFile::STATUS_COPIED);
                 $workerFile->setSource('worker:'.$sourceWorkerIp);
-                $workerFile->setCopiedAt(new \DateTime());
-                $workerFile->setLastVerifiedAt(new \DateTime());
+                $workerFile->setCopiedAt(new \DateTimeImmutable());
+                $workerFile->setLastVerifiedAt(new \DateTimeImmutable());
                 $workerFile->setLastError(null);
                 $this->entityManager->persist($workerFile);
             }

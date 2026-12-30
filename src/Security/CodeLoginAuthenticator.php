@@ -2,7 +2,7 @@
 
 namespace App\Security;
 
-use DateTime;
+use DateTimeImmutable;
 use App\Entity\InvitationCode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Cookie;
@@ -105,7 +105,7 @@ public function authenticate(Request $request): Passport
         throw new CustomUserMessageAuthenticationException('Invalid invitation code.');
     }
 
-    if (null !== $invitedUser->getExpiryDate() && $invitedUser->getExpiryDate() <= new DateTime()) {
+    if (null !== $invitedUser->getExpiryDate() && $invitedUser->getExpiryDate() <= new DateTimeImmutable()) {
         // SECURITY FIX (M1): same generic message as an unknown code —
         // a distinct "expired" error lets an attacker enumerate valid codes.
         throw new CustomUserMessageAuthenticationException('Invalid invitation code.');
@@ -153,7 +153,7 @@ public function authenticate(Request $request): Passport
         }
 
         $jwtToken = $this->JWTManager->create($user);
-        $now = new DateTime();
+        $now = new DateTimeImmutable();
         $jwtTokenCookie = Cookie::create('bearer', $jwtToken, $now->getTimestamp() + LoginFormAuthenticator::JWT_COOKIE_TTL);
 
         $response->headers->setCookie($jwtTokenCookie);
@@ -174,7 +174,7 @@ public function authenticate(Request $request): Passport
             'x_forwarded_for' => $request->server->get('HTTP_X_FORWARDED_FOR', 'unknown'),
         ]);
         $this->loginNotificationService->logLogin($user->getMail(), null, null, $ip, $userAgent, 'code');
-        $this->loginNotificationService->sendNotificationEmail($user->getMail(), null, $ip, $userAgent, 'code', new DateTime());
+        $this->loginNotificationService->sendNotificationEmail($user->getMail(), null, $ip, $userAgent, 'code', new DateTimeImmutable());
 
         $response->setTargetUrl($this->router->generate('show_lab_to_guest', ['id'=> $user->getLab()->getId()]));
         return $response;

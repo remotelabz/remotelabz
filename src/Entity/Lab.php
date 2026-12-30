@@ -77,11 +77,11 @@ class Lab implements InstanciableInterface
     #[Serializer\Groups(['api_get_lab', 'export_lab', 'worker', 'api_get_lab_template', 'api_get_booking','sandbox'])]
     private int $virtuality;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_get_lab'])]
     private $createdAt;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Groups(['api_get_lab'])]
     private $lastUpdated;
 
@@ -174,8 +174,8 @@ class Lab implements InstanciableInterface
         $this->groups = new ArrayCollection();
         $this->shares = new ArrayCollection();
         $this->uuid = (string) new Uuid();
-        $this->createdAt = new \DateTime();
-        $this->lastUpdated = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
+        $this->lastUpdated = new \DateTimeImmutable();
         $this->textobjects = new ArrayCollection();
         $this->pictures = new ArrayCollection();
         $this->chatMessages = new ArrayCollection();

@@ -32,7 +32,7 @@ class LabInstance extends Instance
     #[Serializer\Groups(['api_get_lab_instance', 'worker'])]
     private $isInterconnected;
 
-    #[ORM\Column(type: 'datetime')]
+    #[ORM\Column(type: 'datetime_immutable')]
     #[Serializer\Groups(['api_get_lab_instance'])]
     private $createdAt;
 
@@ -48,7 +48,7 @@ class LabInstance extends Instance
     #[Serializer\Groups(['api_get_lab_instance', 'worker'])]
     private $state;
 
-    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
     #[Serializer\Groups(['api_get_lab_instance', 'worker'])]
     private $timerEnd;
 
@@ -70,7 +70,7 @@ class LabInstance extends Instance
         $this->deviceInstances = new ArrayCollection();
         $this->scope = self::SCOPE_STANDALONE;
         $this->state = InstanceStateMessage::STATE_CREATING;
-        $this->createdAt = new \DateTime();
+        $this->createdAt = new \DateTimeImmutable();
     }
 
     public function getId(): ?int

@@ -74,26 +74,26 @@ class LoginLogController extends Controller
 
     private function getDateRange(Request $request): array
     {
-        $start = $this->parseDate($request->query->get('start'), (new \DateTime('now'))->modify('-7 days')->setTime(0, 0, 0));
-        $end = $this->parseDate($request->query->get('end'), new \DateTime('now'));
+        $start = $this->parseDate($request->query->get('start'), (new \DateTimeImmutable('now'))->modify('-7 days')->setTime(0, 0, 0));
+        $end = $this->parseDate($request->query->get('end'), new \DateTimeImmutable('now'));
 
         if ($start > $end) {
             [$start, $end] = [$end, $start];
         }
 
-        $end->setTime(23, 59, 59);
+        $end = $end->setTime(23, 59, 59);
 
         return [$start, $end];
     }
 
-    private function parseDate(?string $value, \DateTime $default): \DateTime
+    private function parseDate(?string $value, \DateTimeInterface $default): \DateTimeInterface
     {
         if (!$value) {
             return $default;
         }
 
         try {
-            return new \DateTime($value);
+            return new \DateTimeImmutable($value);
         } catch (\Exception $e) {
             return $default;
         }

@@ -73,7 +73,7 @@ class AuthenticationSuccessHandler implements AuthenticationSuccessHandlerInterf
                 $userAgent,
                 'api'
             );
-            $this->loginNotificationService->sendNotificationEmail($user->getUserIdentifier(), $user instanceof User ? $user->getFirstName() : null, $ip, $userAgent, 'api', new \DateTime());
+            $this->loginNotificationService->sendNotificationEmail($user->getUserIdentifier(), $user instanceof User ? $user->getFirstName() : null, $ip, $userAgent, 'api', new \DateTimeImmutable());
         }
 
         return $response;

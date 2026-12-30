@@ -141,7 +141,7 @@ class ChatController extends AbstractController
             'action' => $action,
             'uuid' => $user->getUuid(),
             'name' => $user->getName(),
-            'at' => (new \DateTime())->format(DATE_ATOM),
+            'at' => (new \DateTimeImmutable())->format(DATE_ATOM),
         ]);
 
         return $this->json(['ok' => true]);
