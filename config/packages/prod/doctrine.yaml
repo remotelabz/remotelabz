@@ -1,6 +1,6 @@
 doctrine:
     orm:
-        auto_generate_proxy_classes: false
+        # NOTE (doctrine-bundle 3.x) : "auto_generate_proxy_classes" supprimée (no-op en ORM 3).
         query_cache_driver:
             type: pool
             pool: doctrine.system_cache_pool

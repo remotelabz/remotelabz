@@ -15,7 +15,7 @@ doctrine:
             1013: 3
         default_table_options:
             charset: utf8mb4
-            collate: utf8mb4_unicode_ci
+            collation: utf8mb4_unicode_ci
         schema_filter: '~^(?!messenger_messages)~'
 
         types:
@@ -24,9 +24,9 @@ doctrine:
 
         url: 'mysql://%env(MYSQL_USER)%:%env(MYSQL_PASSWORD)%@%env(MYSQL_SERVER)%/%env(MYSQL_DATABASE)%'
     orm:
-        auto_generate_proxy_classes: false
+        # NOTE (doctrine-bundle 3.x) : les options "auto_generate_proxy_classes"
+        # et "enable_lazy_ghost_objects" ont été supprimées (no-op en ORM 3).
         enable_native_lazy_objects: true
-        enable_lazy_ghost_objects: true
         naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
         auto_mapping: true
         quote_strategy: doctrine.orm.quote_strategy.ansi
