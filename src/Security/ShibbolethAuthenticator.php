@@ -179,19 +179,25 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
         // variable (REMOTE_USER). It is set by the Shibboleth SP module only
         // for authenticated SSO sessions, so its absence means the SSO
         // handshake did not happen and no attribute header may be trusted.
-        $remoteUser = $request->server->get('REMOTE_USER');
-        if (empty($remoteUser)) {
+        $remoteUser = $this->getValidatedRemoteUser($request);
+        if (null === $remoteUser) {
             $this->logger->warning('Shibboleth authentication requested without a REMOTE_USER (no validated SSO session); rejecting.');
             throw new CustomUserMessageAuthenticationException('Invalid or missing SSO session. Please log in again.');
         }
 
+        // Shibboleth attributes can reach PHP as environment variables
+        // (mail, givenName, ...), as HTTP_* headers (ShibUseHeaders On) or
+        // prefixed with REDIRECT_ after an Apache internal redirect
+        // (FallbackResource /index.php, mod_rewrite). Read them defensively
+        // once the SSO session itself has been validated via REMOTE_USER.
         $credentials = [
-            'eppn' => $request->server->get($this->remoteUserVar),
-            'email' => $request->server->get('mail'),
-            'firstName' => $request->server->get('givenName'),
-            'lastName' => $request->server->get('sn'),
-            'affiliation' => $request->server->get('o'),
-            'statut' => $request->server->get('eduPersonPrimaryAffiliation')
+            'eppn' => $this->getShibbolethAttribute($request, 'eppn', [$this->remoteUserVar]),
+            'email' => $this->getShibbolethAttribute($request, 'mail')
+                ?? $this->getShibbolethAttribute($request, 'email'),
+            'firstName' => $this->getShibbolethAttribute($request, 'givenName'),
+            'lastName' => $this->getShibbolethAttribute($request, 'sn'),
+            'affiliation' => $this->getShibbolethAttribute($request, 'o'),
+            'statut' => $this->getShibbolethAttribute($request, 'eduPersonPrimaryAffiliation')
         ];
 
         // SECURITY FIX (M6): fall back to the validated REMOTE_USER when the
@@ -316,7 +322,7 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
             if ($exception instanceof CustomUserMessageAuthenticationException) {
                 /** @var FlashBagInterface $flashbag */
                 $flashbag = $request->getSession()->getBag('flashes');
-                $flashbag->add('danger', 'Your organization is not allowed to use this application.');
+                $flashbag->add('danger', $exception->getMessageKey());
             }
 
             return null;
@@ -430,11 +436,64 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
             return false;
         }
 
-        if ($request->server->has($this->remoteUserVar) && $request->getPathInfo() == $this->getRedirectUrl()) {
-            return true;
+        // Only claim /login when the Shibboleth SP actually validated a
+        // session (REMOTE_USER). Checking an attribute header such as
+        // HTTP_EPPN here made the authenticator run on every /login that
+        // still carried an old Shibboleth header, then reject it because
+        // REMOTE_USER was missing — producing a rejection loop.
+        if (null === $this->getValidatedRemoteUser($request)) {
+            return false;
         }
 
-        return false;
+        return $request->getPathInfo() == $this->getRedirectUrl();
+    }
+
+    /**
+     * Returns the identity set by the Shibboleth SP for a validated SSO
+     * session. REDIRECT_REMOTE_USER is the same server variable after an
+     * Apache internal redirect (FallbackResource /index.php, mod_rewrite).
+     */
+    private function getValidatedRemoteUser(Request $request): ?string
+    {
+        return $this->getServerValue($request, [
+            'REMOTE_USER',
+            'REDIRECT_REMOTE_USER',
+        ]);
+    }
+
+    /**
+     * Reads a Shibboleth attribute from the server variables, tolerating the
+     * different ways mod_shib exposes it to PHP (environment variable,
+     * HTTP_* header via ShibUseHeaders, REDIRECT_* after an internal
+     * redirect). Only call this after REMOTE_USER has been validated.
+     */
+    private function getShibbolethAttribute(Request $request, string $name, array $extraKeys = []): ?string
+    {
+        $upper = strtoupper($name);
+        $keys = array_merge(
+            [
+                $name,
+                'REDIRECT_' . $name,
+                'HTTP_' . $upper,
+                'REDIRECT_HTTP_' . $upper,
+            ],
+            $extraKeys,
+            array_map(static fn (string $key): string => 'REDIRECT_' . $key, $extraKeys)
+        );
+
+        return $this->getServerValue($request, array_unique($keys));
+    }
+
+    private function getServerValue(Request $request, array $keys): ?string
+    {
+        foreach ($keys as $key) {
+            $value = $request->server->get($key);
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -487,12 +546,14 @@ class ShibbolethAuthenticator extends AbstractAuthenticator
     private function createShibbolethUser(array $credentials): User
     {
         $user = new User();
+        $firstName = $credentials['firstName'] ?? '';
+        $lastName = $credentials['lastName'] ?? '';
         
         $user
             ->setEmail($credentials['email'])
             ->setPassword($this->passwordHasher->hashPassword($user, random_bytes(32)))
-            ->setFirstName(ucfirst(strtolower($credentials['firstName'])))
-            ->setLastName($credentials['lastName'])
+            ->setFirstName($firstName !== '' ? ucfirst(strtolower($firstName)) : '')
+            ->setLastName($lastName)
             ->setIsShibbolethUser(true)
             ->setRoles(["ROLE_USER"]);
 
